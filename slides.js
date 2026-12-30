@@ -2,7 +2,7 @@
 // wording follows report/report.md. Run `node check.mjs` after editing.
 
 // TEAM: the one place for the names.
-const TEAM = { team: '[Team name]', members: '[Member names]', mentor: '[Mentor name]', college: '[College name]' };
+const TEAM = { members: 'Jaisnav Mohapatra · Dhruv Jain', mentor: 'Dr. Firdaus Khan' };
 
 // MONEY: the line at the foot of the screen that follows Meera's one payment. A beat's `money` stays until
 // another beat changes it ('' hides it); `moneyOn` waits for a cue of the beat's world step before it changes.
@@ -50,7 +50,7 @@ window.DECK = [
           ['h1', 'Circuit\nBreakers\nfor AI', { on: 1.4 }],
           ['line', 'Protecting Indian Investors When AI Fails', { on: 2.2 }],
           ['idea', 'RUKO: check, pause, publish\nbefore money moves.', { on: 3 }],
-          ['team', `${TEAM.team} · ${TEAM.members}\nMentor: ${TEAM.mentor} · ${TEAM.college}`, { on: 3.4 }],
+          ['team', `${TEAM.members}\nMentor: ${TEAM.mentor}`, { on: 3.4 }],
         ] },
     ],
   },
