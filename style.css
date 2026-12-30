@@ -38,24 +38,30 @@ body {
 .frame { --u: min(var(--vw), calc(var(--vh)*1.7778)); }
 #words { position: fixed; inset: 0; pointer-events: none; }
 .zone { position: absolute; display: flex; flex-direction: column; justify-content: center; }
+/* every column of words shares one left edge, and the footer keeps it */
 .z-left { left: calc(var(--vw)*4.5); width: calc(var(--vw)*40); top: calc(var(--vh)*12); bottom: calc(var(--vh)*12); }
-.z-column { left: calc(var(--vw)*3.5); width: calc(var(--vw)*34); top: calc(var(--vh)*13); bottom: calc(var(--vh)*13); }
-.z-narrow { left: calc(var(--vw)*2.5); width: calc(var(--vw)*26); top: calc(var(--vh)*5); bottom: calc(var(--vh)*7); }
+.zone.head { justify-content: flex-start; } /* a column that grows downward, its headline still */
+.z-column { left: calc(var(--vw)*4.5); width: calc(var(--vw)*34); top: calc(var(--vh)*13); bottom: calc(var(--vh)*13); }
+.z-narrow { left: calc(var(--vw)*4.5); width: calc(var(--vw)*26); top: calc(var(--vh)*5); bottom: calc(var(--vh)*7); }
 .z-centre { left: calc(var(--vw)*20); width: calc(var(--vw)*60); top: calc(var(--vh)*30); bottom: calc(var(--vh)*22); align-items: center; text-align: center; }
-.z-low { left: calc(var(--vw)*8); width: calc(var(--vw)*84); top: calc(var(--vh)*50); bottom: calc(var(--vh)*3.6); justify-content: flex-end; align-items: center; text-align: center; }
+.z-low { left: calc(var(--vw)*8); width: calc(var(--vw)*84); top: calc(var(--vh)*50); bottom: calc(var(--vh)*7.4); justify-content: flex-end; align-items: center; text-align: center; }
 .z-top { left: calc(var(--vw)*8); width: calc(var(--vw)*84); top: calc(var(--vh)*4); justify-content: flex-start; align-items: center; text-align: center; }
 /* the top and bottom zones are shallow (the picture begins just past them), so their lines run wide and sit close */
 .z-top .kicker, .z-low .kicker { margin-bottom: .45em; }
 .frame :is(.z-top, .z-low) .h:not(.small) { font-size: calc(var(--u)*4.2); }
 .frame :is(.z-top, .z-low) .line { font-size: calc(var(--u)*2.2); max-width: calc(var(--u)*82); margin-top: .3em; }
-.frame :is(.z-top, .z-low) .q { max-width: calc(var(--u)*82); margin-top: .55em; }
+.frame :is(.z-top, .z-low) .q { max-width: calc(var(--u)*82); margin-top: .35em; }
+.frame .z-low .q { max-width: none; }
 .frame :is(.z-top, .z-low) .src { max-width: calc(var(--u)*84); margin-top: .45em; }
 .z-holders { left: calc(var(--vw)*19); width: calc(var(--vw)*62); top: calc(var(--vh)*3); align-items: center; text-align: center; }
 .frame .z-holders .q { max-width: none; margin-top: 0; }
-.z-end { left: calc(var(--vw)*8); width: calc(var(--vw)*84); top: calc(var(--vh)*36); bottom: calc(var(--vh)*5); align-items: center; text-align: center; }
-.z-mouth { display: none; }
-.z-corner { left: calc(var(--vw)*3.5); width: calc(var(--vw)*34); top: calc(var(--vh)*5); }
-.z-recap { left: calc(var(--vw)*4); width: calc(var(--vw)*52); top: calc(var(--vh)*7); bottom: calc(var(--vh)*9); }
+.z-end { left: calc(var(--vw)*8); width: calc(var(--vw)*84); top: calc(var(--vh)*33); bottom: calc(var(--vh)*7.4); align-items: center; text-align: center; }
+.z-cut { display: none; }
+.z-corner { left: calc(var(--vw)*4.5); width: calc(var(--vw)*34); top: calc(var(--vh)*3); } /* it ends above the lit windows */
+.frame .z-corner .kicker { margin-bottom: .45em; }
+.frame .z-corner .q { margin-top: .6em; }
+.frame .z-corner .src { margin-top: .5em; }
+.z-recap { left: calc(var(--vw)*4.5); width: calc(var(--vw)*52); top: calc(var(--vh)*7); bottom: calc(var(--vh)*9); }
 .z-hold { left: 0; right: 0; bottom: calc(var(--vh)*16); align-items: center; text-align: center; }
 
 /* ---------- type ---------- */
@@ -72,30 +78,34 @@ body {
 .frame .h.small { font-size: calc(var(--u)*3.25); line-height: 1.18; max-width: calc(var(--u)*80); }
 .z-left .line + .h.small { margin-top: .6em; }
 .frame .big { font-family: var(--serif); font-size: calc(var(--u)*8.4); line-height: 1.04; letter-spacing: -.008em; word-spacing: .06em; white-space: nowrap; text-shadow: 0 0 .06em #000; } /* it counts up: a wide blur repainted every frame costs frames */
-.frame .line { font-size: calc(var(--u)*2.45); line-height: 1.3; font-weight: 500; max-width: calc(var(--u)*56); margin-top: .5em; }
+.frame .line { font-size: calc(var(--u)*2.45); line-height: 1.3; font-weight: 500; max-width: calc(var(--u)*56); margin-top: .75em; }
 .frame .q { font-size: calc(var(--u)*1.62); line-height: 1.38; color: var(--ash); max-width: calc(var(--u)*52); margin-top: 1.25em; }
 .frame .src { font-size: calc(var(--u)*1.18); line-height: 1.45; color: var(--dim); max-width: calc(var(--u)*62); margin-top: 1.1em; }
 .frame .idea { font-family: var(--serif); font-size: calc(var(--u)*2.9); line-height: 1.22; margin-top: .75em; }
-.frame .row { font-size: calc(var(--u)*2); line-height: 1.32; font-weight: 500; margin-top: .6em; }
+.frame .row { font-size: calc(var(--u)*2); line-height: 1.32; font-weight: 500; margin-top: .85em; }
 .frame .note { font-size: calc(var(--u)*1.5); line-height: 1.3; color: var(--dim); }
 .frame .z-hold .line { max-width: none; margin-bottom: calc(var(--vh)*3); }
 .frame .hold { font-family: var(--mono); font-size: calc(var(--u)*1.5); letter-spacing: .28em; color: var(--dim); opacity: .55; }
 .frame .deva.small { font-size: calc(var(--u)*6.4); line-height: 1.25; }
 .frame .team { font-size: calc(var(--u)*1.5); color: var(--ash); margin-top: 1.8em; }
-.frame .refs { font-size: calc(var(--u)*1.52); line-height: 1.35; color: var(--dim); list-style: none; padding: 0; margin-top: 1.2em; columns: 2; column-gap: calc(var(--u)*4); text-align: left; width: calc(var(--u)*78); }
+.frame .refs { font-size: calc(var(--u)*1.18); line-height: 1.35; color: var(--dim); list-style: none; padding: 0; margin-top: 1.2em; columns: 2; column-gap: calc(var(--u)*4); text-align: left; width: calc(var(--u)*78); }
 .refs li { break-inside: avoid; margin-bottom: .2em; }
 .frame .mono { font-family: var(--mono); font-size: calc(var(--u)*2.05); line-height: 1.35; color: var(--lead); }
-.frame .mail { font-family: var(--mono); font-size: calc(var(--u)*2.75); line-height: 1.35; }
+.frame .mail { font-family: var(--mono); font-size: calc(var(--u)*2.1); line-height: 1.35; }
 .mail .rest { color: transparent; text-shadow: none; }
-.frame .deva { font-family: "Tiro Devanagari Hindi", "Nirmala UI", serif; font-size: calc(var(--u)*17); line-height: 1.25; }
+.frame .deva { font-family: "Tiro Devanagari Hindi", "Nirmala UI", serif; font-size: calc(var(--u)*20.4); line-height: 1.25; }
 .frame .latin { font-family: var(--serif); font-size: calc(var(--u)*3.6); letter-spacing: .6em; padding-left: .6em; }
 
 /* the column of rules and asks reads as a list without being one */
 .z-column .line { font-family: var(--serif); font-weight: 400; font-size: calc(var(--u)*2.3); line-height: 1.18; word-spacing: .06em; margin: 0 0 .58em; }
 .z-column .q { margin-top: .5em; }
 .z-column .h + .line { margin-top: .3em; }
-.z-recap .h.small { margin-bottom: .1em; }
+.z-recap .h.small, .z-left .h.small + .line { margin-bottom: .1em; }
+.z-left .line + .h.small { margin-top: 1em; }
 .z-recap .row + .h { margin-top: .6em; }
+.z-recap .kicker + .q { margin-top: 0; }
+.z-recap .q + .kicker { margin-top: 1.6em; }
+.frame .z-recap .src + .h { margin-top: .75em; }
 .z-recap .line.small + .h { margin-top: .35em; }
 /* slide 5 has more to say beside its picture */
 .frame .z-narrow .line, .frame :is(.z-left, .z-recap) .line.small { font-size: calc(var(--u)*2); }
@@ -114,7 +124,7 @@ body {
 .frame .pin[data-align="right"] { text-align: right; }
 .frame .tag { font-size: calc(var(--u)*1.7); line-height: 1.3; font-weight: 500; color: var(--ash); }
 .tag b { font-family: var(--serif); font-size: 1.45em; font-weight: 400; color: var(--bone); }
-.tag.small b { font-size: 1.2em; }
+.tag.small b { font-size: 1.04em; } /* five headings abreast keep clear of one another */
 
 /* a headline on its way in: the real line holds the place while a copy of each letter falls into it */
 .frame .resolving { color: transparent; text-shadow: none; }
@@ -131,12 +141,25 @@ body {
 .ghost { position: fixed; z-index: 2; pointer-events: none; }
 
 /* ---------- chrome ---------- */
-.chrome { position: fixed; bottom: 1.6vh; font-size: min(1.18vw, 2.1vh); letter-spacing: .14em; text-transform: uppercase; color: #8d887f; font-variant-numeric: tabular-nums; text-shadow: 0 0 .2em #000, 0 0 .5em #000, 0 0 1em #000, 0 0 2em #000; pointer-events: none; }
+.chrome { position: fixed; bottom: 2.3vh; font-size: min(1.18vw, 2.1vh); letter-spacing: .14em; text-transform: uppercase; color: #8d887f; font-variant-numeric: tabular-nums; text-shadow: 0 0 .2em #000, 0 0 .5em #000, 0 0 1em #000, 0 0 2em #000; pointer-events: none; }
 #counter { right: 1.6vw; }
-#part { left: 1.6vw; }
+#part { left: 4.5vw; }
+/* the one payment, followed from slide to slide */
+.money { left: 0; right: 0; text-align: center; font-family: var(--mono); font-size: min(1.47vw, 2.62vh); letter-spacing: 0; text-transform: none; color: var(--bone); }
+.money .rest { color: transparent; text-shadow: none; }
+.page .money { position: absolute; bottom: 14px; font-size: 19px; }
+/* slide 2: the headline catches the loop */
+.hijack { position: fixed; inset: 0; overflow: hidden; }
+.frame .hijack p { position: absolute; white-space: nowrap; text-wrap: nowrap; font-family: var(--serif); line-height: 1.07; color: var(--bone); }
 #sound { right: 8vw; transition: opacity .6s; opacity: 0; }
 #sound.show { opacity: 1; }
-#progress { position: fixed; left: 0; bottom: 0; width: 100%; height: 2px; background: rgba(236, 232, 221, .38); transform-origin: left; transform: scaleX(0); pointer-events: none; }
+/* the wire: one line across all twelve slides, lit as far as we have come, with the payment line standing on it.
+   Green while the system runs, amber while it is stopped. */
+.wire { --p: 0%; --light: var(--code); --rest: rgba(92, 201, 119, .2); position: fixed; left: 0; right: 0; bottom: 1.1vh; height: 2px; background: linear-gradient(90deg, var(--light) var(--p), var(--rest) var(--p)); filter: drop-shadow(0 0 4px var(--light)); pointer-events: none; }
+.wire::after { content: ''; position: absolute; left: var(--p); top: -2px; width: 6px; height: 6px; margin-left: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 10px 3px var(--light); }
+.wire.amber { --light: #e8a33d; --rest: rgba(170, 180, 190, .22); }
+.wire[hidden] { display: none; }
+.page .wire { position: absolute; bottom: 8px; }
 #notes { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: 6vh 5vw 3vh; background: linear-gradient(transparent, #000 26%); font-size: min(1.6vw, 2.8vh); line-height: 1.5; user-select: text; }
 #notes p { margin: .5em 0 0; color: var(--dim); }
 #notes p.now { color: #fff; }

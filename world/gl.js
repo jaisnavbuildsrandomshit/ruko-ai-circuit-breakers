@@ -6,6 +6,17 @@ window.WorldGL = function (canvas) {
   if (!gl) throw new Error('WebGL2 is not available');
   const float = !!gl.getExtension('EXT_color_buffer_float');
 
+  // the lamps of the scene being drawn (scene.js fills them): every material that declares uLamp is lit by them
+  const lamps = { uLamp: new Float32Array(12), uLampC: new Float32Array(9) };
+  const LAMPS = `
+    uniform vec4 uLamp[3]; uniform vec3 uLampC[3];               // place and reach; colour
+    vec3 lampAt(int i, vec3 p, vec3 n, float wrap) {
+      if (uLamp[i].w <= 0.0) return vec3(0.0);
+      vec3 l = uLamp[i].xyz - p; float d2 = dot(l, l), r = max(uLamp[i].w, 0.001), f = 1.0/(1.0 + d2/(r*r));
+      return uLampC[i]*f*f*max((dot(n, l)/sqrt(max(d2, 1e-4)) + wrap)/(1.0 + wrap), 0.0);
+    }
+    vec3 lampLight(vec3 p, vec3 n, float wrap) { return lampAt(0, p, n, wrap) + lampAt(1, p, n, wrap) + lampAt(2, p, n, wrap); }`;
+
   // compile in the background: asking whether a shader is ready makes the page wait for it, so nothing is
   // asked until it is first drawn, and all of them build at once (shortens the first load by seconds)
   gl.getExtension('KHR_parallel_shader_compile');
@@ -61,7 +72,7 @@ window.WorldGL = function (canvas) {
         else gl.uniform1i(n.at, v);
       }
     }
-    return { p, get u() { return ready(); }, a, use(values) { ready(); gl.useProgram(p); if (values) set(values); return this; }, set };
+    return { p, get u() { return ready(); }, a, use(values) { ready(); gl.useProgram(p); if (u.uLamp) set(lamps); if (u.uGrit) set({ uGrit: grit }); if (values) set(values); return this; }, set };
   }
 
   function texture(w, h, { internal = gl.RGBA8, format = gl.RGBA, type = gl.UNSIGNED_BYTE, data = null, filter = gl.LINEAR, mips = false } = {}) {
@@ -201,6 +212,13 @@ window.WorldGL = function (canvas) {
     return texture(COLS*CELL, ROWS*CELL, { internal: gl.R8, format: gl.RED, data: out, mips: true });
   }
   const glyphAtlas = atlas();
+  const grit = (() => {                            // 256 x 256 fixed random values: smooth noise for the price of one lookup
+    const data = new Uint8Array(65536);
+    for (let i = 0; i < data.length; i++) { const x = Math.sin(i*12.9898 + (i >> 8)*78.233)*43758.5453; data[i] = 256*(x - Math.floor(x)); }
+    const t = texture(256, 256, { internal: gl.R8, format: gl.RED, data });
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return t;
+  })();
 
   /* ---------- the shared code material ---------- */
   // HASH is safe in vertex shaders; GLSL adds what needs the atlas and derivatives (fragment only)
@@ -263,7 +281,7 @@ window.WorldGL = function (canvas) {
         -(s[0]*eye[0] + s[1]*eye[1] + s[2]*eye[2]), -(u[0]*eye[0] + u[1]*eye[1] + u[2]*eye[2]), f[0]*eye[0] + f[1]*eye[1] + f[2]*eye[2], 1]);
     },
     /** vertical field of view in degrees; shx, shy shift the image (lens shift) in half-screens */
-    persp(fov, aspect, shx = 0, shy = 0, near = 0.05, far = 500) {
+    persp(fov, aspect, shx = 0, shy = 0, near = 0.1, far = 2500) {
       const f = 1/Math.tan(fov*Math.PI/360);
       return new Float32Array([f/aspect, 0, 0, 0, 0, f, 0, 0, -shx, -shy, (far + near)/(near - far), -1, 0, 0, 2*far*near/(near - far), 0]);
     },
@@ -282,24 +300,39 @@ window.WorldGL = function (canvas) {
     void main() { o = 0.25*(texture(uTex, vUv + uPx) + texture(uTex, vUv - uPx) + texture(uTex, vUv + vec2(uPx.x, -uPx.y)) + texture(uTex, vUv - vec2(uPx.x, -uPx.y))); }`);
   const compose = program(fullVS, `uniform sampler2D uTex, uGlow, uWide, uOld;
     uniform vec2 uRes; uniform float uTime, uDrain, uOldDrain, uMix, uBlack, uGlowAmt, uVig, uWipe; uniform int uCount;
-    uniform vec4 uRect[8]; uniform float uAmt[8];
+    uniform vec4 uRect[8]; uniform float uAmt[8], uSoft;
     in vec2 vUv; out vec4 o;
+    // the stopped world: whatever is green turns to steel, and lamplight, skin and warnings keep their colour
+    vec3 still(vec3 c, float k) { float l = dot(c, vec3(0.30, 0.62, 0.08)); return mix(c, l*vec3(0.88, 0.97, 1.08), k*smoothstep(0.01, 0.16, (c.g - c.r)/max(c.g, 0.004))); }
     void main() {
-      vec3 c = texture(uTex, vUv).rgb + (texture(uGlow, vUv).rgb*0.85 + texture(uWide, vUv).rgb*0.9)*uGlowAmt;
+      // soften stair-steps, but only on outlines: each kind of solid writes its own number into alpha, so where that
+      // number changes there is an edge, and the picture is read along it. Characters are never touched
+      vec2 e = 1.0/vec2(textureSize(uTex, 0));
+      vec3 mid = texture(uTex, vUv).rgb; vec4 kind = vec4(texture(uTex, vUv + vec2(-1.0, 1.0)*e).a, texture(uTex, vUv + e).a, texture(uTex, vUv - e).a, texture(uTex, vUv + vec2(1.0, -1.0)*e).a);
+      if (max(max(kind.x, kind.y), max(kind.z, kind.w)) - min(min(kind.x, kind.y), min(kind.z, kind.w)) > 0.03) {
+      const vec3 Y = vec3(0.3, 0.6, 0.1);
+      float nw = sqrt(dot(texture(uTex, vUv + vec2(-0.5, 0.5)*e).rgb, Y)), ne = sqrt(dot(texture(uTex, vUv + vec2(0.5, 0.5)*e).rgb, Y)), sw = sqrt(dot(texture(uTex, vUv - 0.5*e).rgb, Y)), se = sqrt(dot(texture(uTex, vUv + vec2(0.5, -0.5)*e).rgb, Y));
+      float hi = max(max(nw, ne), max(sw, se)), lo = min(min(nw, ne), min(sw, se));
+      if (hi - lo > 0.03) {
+        vec2 d = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+        d = clamp(vec2(d.x, d.y)/(min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se)*0.03, 0.01)), -5.0, 5.0)*e;
+        mid = 0.25*(texture(uTex, vUv - d*0.1667).rgb + texture(uTex, vUv + d*0.1667).rgb) + 0.25*(texture(uTex, vUv - d*0.5).rgb + texture(uTex, vUv + d*0.5).rgb);
+      } }
+      vec3 c = mid + (texture(uGlow, vUv).rgb*0.85 + texture(uWide, vUv).rgb*0.9)*uGlowAmt;
       if (uMix < 1.0) {
         vec3 was = texture(uOld, vUv).rgb;
-        was = mix(was, vec3(dot(was, vec3(0.30, 0.62, 0.08)))*vec3(0.94, 0.97, 1.0), uOldDrain);
+        was = still(was, uOldDrain);
         if (uWipe > 0.5) {                                   // the new picture rains down over the old
           float n = hsh(vec2(floor(vUv.x*110.0), 7.0)), front = uMix*1.65 - n*0.6, y = 1.0 - vUv.y;
           if (y > front) c = was*(1.0 - 0.6*uMix);
           c += vec3(0.45, 0.95, 0.55)*exp(-abs(y - front)*90.0)*step(0.0, front)*step(front, 1.02)*0.55;
         } else c = mix(was, c, uMix);
       }
-      float l = dot(c, vec3(0.30, 0.62, 0.08));
-      c = mix(c, vec3(l)*vec3(0.94, 0.97, 1.0), uDrain);
+      c = still(c, uDrain);
+      c = pow(max(c, 0.0), vec3(0.86));                            // a projector swallows the darkest greys: lift them, keep black black
       vec2 p = vec2(vUv.x, 1.0 - vUv.y)*uRes;
       // full black over the words, then a long bell-shaped fall with a wandering rim: nothing to read as an edge
-      float dark = 0.0, spread = uRes.y*0.08;
+      float dark = 0.0, spread = uRes.y*0.085*uSoft;
       vec2 g = p/(uRes.y*0.17), gi = floor(g), gf = smoothstep(0.0, 1.0, fract(g));
       float wander = mix(mix(hsh(gi), hsh(gi + vec2(1.0, 0.0)), gf.x), mix(hsh(gi + vec2(0.0, 1.0)), hsh(gi + 1.0), gf.x), gf.y) - 0.5;
       for (int i = 0; i < uCount; i++) {
@@ -307,10 +340,10 @@ window.WorldGL = function (canvas) {
         float round = min(min(h.x, h.y), uRes.y*0.16);
         vec2 q = abs(p - uRect[i].xy - h) - h + round;
         float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - round*1.414;       // still covers the corners
-        d += wander*uRes.y*0.10*smoothstep(0.0, spread, d);
-        dark = max(dark, uAmt[i]*exp(-pow(max(d, 0.0)/spread, 2.0)));
+        d += wander*uRes.y*0.05*smoothstep(0.0, spread, d);
+        dark = 1.0 - (1.0 - dark)*(1.0 - uAmt[i]*exp(-pow(max(d, 0.0)/spread, 2.0)));
       }
-      c *= 1.0 - 0.975*dark;
+      c *= 1.0 - (0.66 + 0.24*uSoft)*dark;                        // a tighter dark is also a lighter one, or its edge would show
       vec2 v = (vUv - 0.5)*vec2(1.25, 1.0);
       c *= 1.0 - uVig*smoothstep(0.32, 0.92, length(v));
       c *= 1.0 - uBlack;
@@ -321,7 +354,7 @@ window.WorldGL = function (canvas) {
     }`.replace('void main()', 'float hsh(vec2 p) { vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }\n    void main()'));
 
   let glowA, glowB, wideA, wideB, gw = 0, gh = 0;
-  function post(scene, { out = null, res, time, drain = 0, oldDrain = 0, mix = 1, black = 0, glow = 1, vig = 0.55, darks = [], old = null, wipe = false, width, height }) {
+  function post(scene, { out = null, res, time, drain = 0, oldDrain = 0, mix = 1, black = 0, glow = 1, vig = 0.55, darks = [], soft = 1, old = null, wipe = false, width, height }) {
     const w = Math.max(2, scene.w >> 2), h = Math.max(2, scene.h >> 2);
     if (w !== gw || h !== gh) {
       for (const t of [glowA, glowB, wideA, wideB]) t && t.dispose();
@@ -342,9 +375,9 @@ window.WorldGL = function (canvas) {
     const list = darks.slice(0, 8);
     list.forEach((d, i) => { rect.set([d.x*res, d.y*res, d.w*res, d.h*res], i*4); amt[i] = d.a ?? 1; });
     compose.use({ uTex: scene.tex[0], uGlow: glowA.tex[0], uWide: wideA.tex[0], uOld: old || scene.tex[0], uRes: [width, height], uTime: time, uDrain: drain, uOldDrain: oldDrain, uMix: old ? mix : 1,
-      uBlack: black, uGlowAmt: glow, uVig: vig, uCount: list.length, uRect: rect, uAmt: amt, uWipe: wipe ? 1 : 0 });
+      uBlack: black, uGlowAmt: glow, uVig: vig, uCount: list.length, uRect: rect, uAmt: amt, uSoft: soft, uWipe: wipe ? 1 : 0 });
     fullscreen();
   }
 
-  return { gl, float, program, texture, target, mesh, fullscreen, fullVS, atlas: glyphAtlas, CHARS, HASH, GLSL, M, post };
+  return { gl, float, lamps, LAMPS, program, texture, target, mesh, fullscreen, fullVS, atlas: glyphAtlas, CHARS, HASH, GLSL, M, post };
 };

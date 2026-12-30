@@ -18,6 +18,11 @@
   const FACES = ['400 32px Gloock', '500 32px "Public Sans"', '400 32px "IBM Plex Mono"', '400 32px "Tiro Devanagari Hindi"'];
   const LAST = DECK.length - 1, RUKO = DECK.findIndex(slide => slide.id === 'ruko');
   const lastBeat = s => DECK[s].beats.length - 1;
+  const RISK = DECK.findIndex(slide => slide.id === 'risk');
+  // from the rewind on slide 4 to the moment on slide 10 when the power comes back, the world stands still
+  const stopped = () => slide === RISK ? !STILL && t < (window.WORLD_WAKE ?? 0.75) : slide < RISK && (slide > RUKO || slide === RUKO && beat > 0);
+  // the slow pulse of the windows, in seconds: tighter towards the freeze, none while stopped, unhurried at the end
+  const pulse = () => slide < 0 || stopped() ? 0 : slide === LAST ? 1.6 : slide > RUKO ? 1 : [1.2, 1.1, 1, 0.86][slide];
 
   const $ = id => document.getElementById(id);
   const canvas = $('world'), words = $('words'), notesPane = $('notes');
@@ -35,6 +40,7 @@
   let W = null, sound = null;
   let slide = -1, beat = 0, t = 0, paused = false, end = 0, clock = 0, ghosts = [];
   let lines = [], cues = [], heard = 0, rate = 1, step = null;
+  let moneyAt = -99; // the second of this beat at which the payment line starts to retype
 
   /* ---------- the words, built from slides.js ---------- */
 
@@ -207,13 +213,18 @@
     line.lost = !!(opt.follow && point && !point.visible); // a label that leaves with its gate or hole
     node.classList.toggle('lost', line.lost);
     if (point && (point.visible || point.x || point.y)) ({ x, y } = point);
+    if (opt.col) x = W?.project(opt.col)?.x || lines.find(o => o.opt.col === opt.col).opt.xy[0]*width;
+    const mates = opt.row ? lines.filter(o => o.opt.row === opt.row) : null;
+    if (mates) y = W?.project(opt.row)?.y || mates[0].opt.xy[1]*height;
     const [dx, dy] = opt.at ?? [0, 0]; // beside or below the point, so the picture at the point shows
     x += dx*u;
     y += dy*u;
     const w = node.offsetWidth, h = node.offsetHeight;
     const inside = (value, most, gap = 12) => Math.max(gap, Math.min(most - gap, value));
     const left = inside(opt.align === 'left' ? x : opt.align === 'right' ? x - w : x - w/2, width - w, width*0.02);
-    let top = inside(y - h/2, (line.kind === 'tag' ? height*0.955 : height) - h); // labels keep off the footer
+    const foot = line.kind === 'tag' ? height*(mates ? 0.918 : 0.938) : height; // labels keep off the footer
+    // a row hangs from one line, high enough for its tallest
+    let top = mates ? Math.min(y - 2*u, foot - Math.max(...mates.map(o => o.node.offsetHeight))) : inside(y - h/2, foot - h);
     // a label never lies across a block of running text: it steps below it, or above if it came from there
     const blocks = new Map();
     for (const other of lines) {
@@ -242,7 +253,7 @@
       if (line.v < 0.02 || line.kind === 'sr' || line.opt.bare || (line.kind === 'kicker' && line.node.closest('.z-low'))) continue;
       const r = textRect(line);
       if (!r.width) continue;
-      // रुको needs no help, the mouth is dark already; a machine line sits over the picture it names, so it dims it less
+      // रुको needs no help, the cut in the wire is dark already; a machine line sits over the picture it names, so it dims it less
       if (line.opt.xy) pins.push(line.kind === 'deva' || line.kind === 'latin' ? box(r, line.v, 0, 0) : box(r, line.kind === 'mono' ? 0.6*line.v : line.v, 2*u));
       else {
         const key = line.node.parentNode, was = blocks.get(key);
@@ -252,13 +263,79 @@
     return [...[...blocks.values()].map(b => box(b.r, b.v)), ...pins].slice(0, 8);
   }
 
+  // the payment line: the old words until moneyAt, then what changed is typed; the rest holds its place unseen
+  function payment(node, one, at, from) {
+    let text = !one ? '' : at < from ? one.was : one.money;
+    let n = text.length;
+    const back = one?.rewind && from > -99 && !REDUCED ? at - from - 1.7 : null;
+    if (back != null && back < 0) { // the rewind: the old words stand, then run backwards
+      text = one.rewind;
+      n = text.length - Math.max(0, Math.min(4, Math.floor((back + 1.1)*5)));
+    } else if (back != null) n = Math.min(n, text.indexOf('rewind') + Math.floor(back*28));
+    else if (at >= from && from > -99 && !REDUCED) {
+      let same = 0;
+      while (same < n && text[same] === one.was[same]) same++;
+      n = Math.min(n, same + Math.floor((at - from)*28));
+    }
+    if (node.childElementCount !== 2) node.replaceChildren(el('span'), el('span', 'rest'));
+    if (node.firstChild.textContent !== text.slice(0, n)) node.firstChild.textContent = text.slice(0, n);
+    if (node.lastChild.textContent !== text.slice(n)) node.lastChild.textContent = text.slice(n);
+  }
+
+  // Slide 2: the deck itself catches the loop. The headline repeats down the slide, faster and faster, holds, and
+  // snaps clean. It is laid round the words already there, so the qualifiers are never covered.
+  const HIJACK = { build: 1.3, end: 2.1 };
+  function hijack(at) {
+    const one = DECK[slide]?.beats[beat];
+    let node = words.querySelector('.hijack');
+    const from = one?.hijack && !STATIC && !REDUCED && cues.find(c => c.name === 'takeover');
+    const age = from ? at - from.at/rate : -1;
+    const on = age >= 0 && age < HIJACK.end;
+    const part = $('part'), count = $('counter');
+    for (const [i, c] of [part, count].entries()) { // the footer stutters with it
+      const k = on ? Math.floor(age*14) : 0;
+      c.style.transform = on ? `translate(${((rnd(k, i) - 0.5)*14).toFixed(1)}px, ${((rnd(i, k) - 0.5)*6).toFixed(1)}px)` : '';
+      c.style.textShadow = on ? Array.from({ length: Math.min(6, 1 + Math.floor(age*5)) }, (_, j) => `0 -${(j + 1)*1.15}em 0 currentColor`).join() : '';
+    }
+    if (!on) return void node?.remove();
+    const head = lines.find(line => line.kind === 'h');
+    if (!head) return;
+    if (!node) {
+      node = words.appendChild(el('div', 'hijack'));
+      node.setAttribute('aria-hidden', 'true');
+      // the box of the words that stand: a row that would cross it breaks into a copy on each side, ending and
+      // starting on a whole sentence, so nothing is cut and nothing is covered
+      const u = Math.min(innerWidth/100, innerHeight*0.017778);
+      const r = lines.filter(line => !line.opt.xy && line.kind !== 'sr').map(textRect).reduce(join, null);
+      // rows start under the headline, run to the foot, then carry on from the top
+      const size = parseFloat(getComputedStyle(head.node).fontSize), high = size*1.07;
+      const first = textRect(head).top, rows = [];
+      for (let y = first + high; y < innerHeight*0.93 - high; y += high) rows.push(y);
+      for (let y = first - high; y > -high/2; y -= high) rows.push(y);
+      rows.unshift(first);
+      node.style.fontSize = size + 'px';
+      const text = Array(5).fill(head.text).join(' ');
+      const row = (y, css) => {
+        const p = el('p', '', text);
+        p.style.cssText = `top:${y.toFixed(0)}px;${css}`;
+        return p;
+      };
+      node.append(...rows.flatMap((y, i) => y + high > r.top && y < r.bottom
+        ? [row(y, `right:${(innerWidth - r.left + 2*u).toFixed(0)}px`), row(y, `left:${(r.right + 2*u).toFixed(0)}px`)]
+        : [row(y, `left:${(-rnd(i, 5)*9).toFixed(2)}em`)]));
+    }
+    const shown = Math.ceil(node.children.length*clamp(age/HIJACK.build)**2.2);
+    [...node.children].forEach((row, i) => { row.style.visibility = i < shown ? '' : 'hidden'; });
+  }
+
   /* ---------- moving between slides and beats ---------- */
 
   function chrome() {
     const s = DECK[slide];
     $('counter').textContent = s ? `${slide + 1} / ${DECK.length}` : '';
     $('part').textContent = !s || s.id === 'ruko' && beat === 0 ? '' : s.part || ''; // at the stop: only the word
-    $('announce').textContent = s ? `Slide ${slide + 1} of ${DECK.length}. ${lines.map(line => line.text).join('. ')}` : `${window.HOLD_NOTE} ${window.HOLD}`;
+    payment($('money'), s?.beats[beat], SCRUB ?? t, moneyAt);
+    $('announce').textContent = s ? `Slide ${slide + 1} of ${DECK.length}. ${[...lines.map(line => line.text), s.beats[beat].money].filter(Boolean).join('. ')}` : `${window.HOLD_NOTE} ${window.HOLD}`;
     const hash = s ? `#${slide + 1}${beat ? `.${beat + 1}` : ''}` : location.pathname + location.search;
     try { history.replaceState(null, '', hash); } catch { /* some file viewers refuse */ }
     writeNotes();
@@ -280,10 +357,13 @@
     if (restart) W?.goto(step, { instant: still || one.still || STATIC });
     cues = (W ? W.cues(step) : []).slice().sort((x, y) => x.at - y.at);
     schedule(settled, seconds);
+    const cue = cues.find(c => c.name === one.moneyOn);
+    moneyAt = still || STATIC || one.was === one.money ? -99 : cue ? cue.at/rate : one.moneyOn ?? 0.2; // a cue, or seconds
     t = still || STATIC ? end : 0;
     // the world's sounds play once: a finished or an unchanged picture makes none
     heard = still || STATIC || one.still || !restart ? cues.length : 0;
-    sound?.hush();
+    sound?.hush(stopped());
+    if (one.rewind && !still && !STILL) sound?.swell();
     for (const line of lines) paint(line, SCRUB ?? t); // now, or every line flashes at full until the next frame
     for (const line of lines) if (line.opt.xy) place(line, words);
     if (still && !STILL) words.animate([{ opacity: 0 }, { opacity: 1 }], 400);
@@ -301,6 +381,7 @@
     lines = build([['line', window.HOLD_NOTE], ['hold', window.HOLD]].map(spec => ({ spec, zone: 'hold', fresh: true })), words);
     cues = [];
     heard = 0;
+    moneyAt = -99;
     schedule(4);
     t = 0;
     paused = false;
@@ -350,11 +431,16 @@
     W = null;
     document.body.classList.add('nogl');
   }
-  function progress() { // a hairline along the bottom: how far the slide has played
-    const secs = DECK[slide]?.seconds ?? [], total = secs.reduce((a, b) => a + b, 0);
-    const done = secs.slice(0, beat).reduce((a, b) => a + b, 0) + Math.min(t, secs[beat] ?? 0);
-    $('progress').style.transform = `scaleX(${total ? done/total : 0})`;
-    $('progress').style.opacity = total && beat < secs.length ? 1 : 0;
+  // the wire: how far through the twelve slides, and whether the world is stopped
+  function wire(node, s, part, still) {
+    node.hidden = s < 0;
+    node.style.setProperty('--p', `${(100*(s + part)/DECK.length).toFixed(3)}%`);
+    node.classList.toggle('amber', still);
+  }
+  function progress() {
+    const s = DECK[slide], now = SCRUB ?? t;
+    const said = slide === RUKO && beat === 0 && cues.some(c => c.name === 'ruko' && c.at <= now*rate); // amber from the word itself
+    wire($('progress'), slide, s ? (beat + clamp(now/(s.seconds[beat] ?? end)))/s.beats.length : 0, said || stopped());
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);
@@ -366,7 +452,11 @@
     const seconds = DECK[slide]?.seconds[beat];
     if (running && seconds && t >= seconds) show(slide, beat + 1);
     const at = SCRUB ?? t, began = performance.now();
-    if (slide >= 0) for (const line of lines) paint(line, at);
+    if (slide >= 0) {
+      for (const line of lines) paint(line, at);
+      payment($('money'), DECK[slide].beats[beat], at, moneyAt);
+    }
+    hijack(at);
     let tension = 0.2;
     try {
       if (W) {
@@ -389,7 +479,7 @@
     progress();
     while (heard < cues.length && cues[heard].at <= t*rate) sound?.cue(step, cues[heard++].name);
     // total silence from the freeze on slide 4, and from the cut to black on the last slide
-    sound?.update(tension, slide >= 0 && cues.some(c => (c.name === 'freeze' || c.name === 'black') && c.at <= at*rate), paused);
+    sound?.update(tension, slide >= 0 && cues.some(c => c.name === 'freeze' && c.at <= at*rate), paused, stopped(), pulse(), slide === LAST);
     window.__deck.ready++;
     window.__deck.t = at;
   }
@@ -520,6 +610,9 @@
       const settled = W ? W.settled(world) : 4;
       schedule(settled);
       for (const line of lines) paint(line, 1e4);
+      const pay = page.appendChild(el('div', 'chrome money'));
+      payment(pay, DECK[s].beats[b], 1e4, -99);
+      wire(page.appendChild(el('div', 'wire')), s, 1, s >= RUKO && s < RISK);
       const labels = () => { for (const line of lines) if (line.opt.xy) place(line, page); };
       if (!W) { labels(); continue; }
       W.goto(world, { instant: true });

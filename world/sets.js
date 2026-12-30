@@ -1,7 +1,7 @@
-// Everything around the Thing: rain in depth, floors and walls of code, lines, lights, glyphs set in space,
-// solid shapes, the eye in the sky and the figures. All drawn from arguments; nothing is simulated.
+// What the world is made of: rain in depth, concrete and windows, the sky, the wet ground, the wire, trees,
+// lines, lights, glyphs set in space, figures and the phone. All drawn from arguments; nothing is simulated.
 'use strict';
-window.WorldSets = function (W, Thing) {
+window.WorldSets = function (W) {
   const { gl, M } = W;
   const quad = 'vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));';
   const emptyVao = gl.createVertexArray();
@@ -13,7 +13,7 @@ window.WorldSets = function (W, Thing) {
     uniform mat4 uView, uProj; uniform vec2 uRes; uniform vec4 uBox, uBend; uniform vec3 uInk, uHead, uClear, uClearR;
     uniform float uTime, uRows, uSize, uSpeed, uTop, uBottom, uRupee, uFocus, uAperture, uFog, uAisle, uBright, uSeed, uLanes, uBendAmt, uFront;
     out vec2 vQ; out vec3 vCol; out float vId, vPx, vSoft;
-    ${W.HASH}
+    ${W.HASH}${W.LAMPS}
     void main() {
       float col = floor(float(gl_InstanceID)/uRows), row = float(gl_InstanceID) - col*uRows;
       float a = h11(col*1.17 + uSeed), b = h11(col*3.31 + uSeed + 7.0), c = h11(col*5.73 + uSeed + 13.0);
@@ -39,7 +39,7 @@ window.WorldSets = function (W, Thing) {
       if (y > uTop || y < uBottom || alpha < 0.005 || depth < 0.2 || (uFront > -500.0 && z > uFront)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
       cp.xy += (q - 0.5)*vec2(full)/uRes*2.0*cp.w;
       float lead = step(row, 0.5);
-      vCol = mix(uInk, uHead, lead)*alpha*(1.0 + 0.8*lead);
+      vCol = mix(uInk, uHead, lead)*alpha*(1.0 + 0.8*lead) + lampLight(p, vec3(0.0), 1.0)*(0.35 + 0.65*alpha)*0.55*smoothstep(0.02, 0.10, alpha)*pow(px/full, 0.9);   // code hanging near a lamp catches it
       float swap = floor(uTime*(0.3 + 2.2*h11(col + row*7.7)) + h11(row + col*2.3)*4.0);
       vId = h11(col*4.4 + row*1.7) < uRupee ? 26.0 : codeId(h11(col*13.7 + row*3.9 + swap*17.3));
       vQ = (vec2(q.x, 1.0 - q.y) - 0.5)*(full/px) + 0.5;
@@ -61,145 +61,346 @@ window.WorldSets = function (W, Thing) {
     if (n > 0) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
   }
 
-  /* ---------- floors and walls of code: they can tear, be holed, ripple, flush red and swell ---------- */
-  const surfaceProg = W.program(`
-    uniform mat4 uVP; uniform vec3 uOrigin, uU, uV; uniform vec4 uPress[4]; uniform float uTearW, uTearLift;
-    in vec2 aUv; out vec2 vUv; out vec3 vW;
+  /* ---------- the city: concrete, steel, glass, screens. Everything solid is one instanced box ---------- */
+  // one box = C centre, H half size, M [seed, kind, cell width, cell height], E [colour, amount], R [yaw, pitch]
+  // kinds: 0 concrete, 1 facade (cells are windows; E = tint, tone), 2 steel, 3 light (E = colour, strength),
+  //        10+n: steel whose front shows picture n (E = tint, how much of it is written)
+  const BOX = [['aC', 3], ['aH', 3], ['aM', 4], ['aE', 4], ['aR', 2]];
+  const AIR = `
+    uniform vec3 uEye, uHaze, uSun; uniform vec4 uAir;           // uAir: density, how fast it thins with height, spread of the glow, its floor
+    vec3 hazeCol(vec3 d) { return uHaze*(uAir.w + (1.0 - uAir.w)*pow(max(dot(d, uSun), 0.0), uAir.z))*exp(-max(d.y, 0.0)*2.2); }
+    float hazeAmt(vec3 d, float far) { float k = d.y*uAir.y; k = abs(k) < 1e-5 ? 1e-5 : k; return 1.0 - exp(-uAir.x*exp(-max(uEye.y, 0.0)*uAir.y)*(1.0 - exp(-clamp(far*k, -30.0, 30.0)))/k); }`;
+  const NOISE = `
+    uniform sampler2D uGrit;
+    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f); return texture(uGrit, (i + f + 0.5)/256.0).r; }`;
+  const cityVS = `
+    uniform mat4 uVP; in vec3 aC, aH; in vec4 aM, aE; in vec2 aR;
+    out vec3 vW; out vec2 vUv; flat out vec2 vSize; flat out vec4 vM, vE; flat out int vFace; flat out vec3 vN, vT, vB, vC;
     void main() {
-      vUv = aUv;
-      vec3 p = uOrigin + uU*aUv.x + uV*aUv.y, n = normalize(cross(uV, uU));
-      for (int i = 0; i < 4; i++) { vec2 d = p.xz - uPress[i].xy; p += n*uPress[i].z*exp(-dot(d, d)/max(uPress[i].w*uPress[i].w, 0.001)); }
-      if (uTearW > 0.0) p.y += uTearLift*exp(-max(abs(p.x) - uTearW, 0.0)*0.7);
-      vW = p;
-      gl_Position = uVP*vec4(p, 1.0);
-    }`, `${W.GLSL}
-    uniform vec3 uInk, uHeadC, uEdgeC, uCam, uRedC; uniform vec2 uSize; uniform vec4 uHole[4], uRipple; uniform float uUpright;
-    uniform float uTime, uCell, uBase, uTrail, uBright, uFog, uEdge, uRed, uTearW, uFront, uCalm, uSeed, uFlow, uGrid, uShift, uAlpha, uShade;
-    uniform vec2 uTearZ; uniform vec4 uBreak, uFlash;
-    in vec2 vUv; in vec3 vW; out vec4 o;
-    float jag(float a) { return h11(floor(a*3.0))*0.6 + h11(floor(a*9.0) + 40.0)*0.4; }
+      int f = gl_VertexID/6, k = gl_VertexID - f*6;
+      vec2 q = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : 0.0, k == 2 || k == 4 || k == 5 ? 1.0 : 0.0);
+      vec3 n = f == 0 ? vec3(0, 0, 1) : f == 1 ? vec3(0, 0, -1) : f == 2 ? vec3(1, 0, 0) : f == 3 ? vec3(-1, 0, 0) : f == 4 ? vec3(0, 1, 0) : vec3(0, -1, 0);
+      vec3 u = f == 0 ? vec3(1, 0, 0) : f == 1 ? vec3(-1, 0, 0) : f == 2 ? vec3(0, 0, -1) : f == 3 ? vec3(0, 0, 1) : vec3(1, 0, 0), v = cross(n, u);
+      vSize = 2.0*vec2(dot(abs(u), aH), dot(abs(v), aH));
+      vUv = q*vSize;
+      vec3 p = n*aH + (u*(q.x*2.0 - 1.0) + v*(q.y*2.0 - 1.0))*aH;
+      float cy = cos(aR.x), sy = sin(aR.x), cx = cos(aR.y), sx = sin(aR.y);
+      mat3 r = mat3(cy, 0, -sy, 0, 1, 0, sy, 0, cy)*mat3(1, 0, 0, 0, cx, sx, 0, -sx, cx);
+      vW = aC + r*p; vN = r*n; vT = r*u; vB = r*v; vC = aC; vM = aM; vE = aE; vFace = f;
+      gl_Position = uVP*vec4(vW, 1.0);
+    }`, cityFS = `${W.HASH}${W.LAMPS}${NOISE}${AIR}
+    uniform sampler2D uPics;
+    uniform vec3 uPane, uAmb, uKeyD, uKeyC, uScreen, uStreet, uWarmC, uHerC; uniform vec4 uHer; uniform int uCount, uRough; uniform float uVary, uFront, uOff, uOcc, uWarm, uWarmZ, uPlay, uTime, uFlash, uGlass;
+    in vec3 vW; in vec2 vUv; flat in vec2 vSize; flat in vec4 vM, vE; flat in int vFace; flat in vec3 vN, vT, vB, vC; out vec4 o;
+    float bar(float x, float w, float a, float b) {               // a row of openings, averaged over one pixel
+      float d = b - a, p = x - w*0.5, r = x + w*0.5;
+      return (floor(r)*d + clamp(fract(r) - a, 0.0, d) - floor(p)*d - clamp(fract(p) - a, 0.0, d))/w;
+    }
+    const mat2 TURN = mat2(0.80, 0.60, -0.60, 0.80);                // turned, so the noise never lines up with the walls
+    vec4 pic(float n, vec2 q) { return textureGrad(uPics, (vec2(mod(n, 4.0), floor(n/4.0)) + clamp(vec2(q.x, 1.0 - q.y), 0.004, 0.996))/vec2(4.0, 2.0), dFdx(q)/vec2(4.0, 2.0), dFdy(q)/vec2(4.0, 2.0)); }
+    /** the light of window id: rgb its colour, a how bright; the whole city shares one flicker */
+    vec4 window(vec2 id) {
+      if (uCount >= 0 && abs(vM.x - uHer.x) < 0.001) { float n = id.y*10.0 + id.x; return vFace == 0 && n < float(uCount) ? vec4(uWarmC, 0.9) : vec4(0.075, 0.088, 0.095, 0.99); }   // a hundred windows, counted from the ground up
+      float h = h21(id + vM.x*17.3), g = h21(id*1.7 + vM.x*5.1 + 40.0);
+      if (uHer.w > 0.0 && abs(vM.x - uHer.x) < 0.001 && vFace == 0 && distance(id, uHer.yz) < 0.1) return vec4(uHerC, 1.0);
+      float passed = smoothstep(uFront - 3.0, uFront + 3.0, vC.z + (g - 0.5)*34.0), flash = uFlash*passed*exp(-max(vC.z + (g - 0.5)*34.0 - uFront, 0.0)*0.022);
+      float off = step(fract(vM.x*0.6180)*0.72 + g*0.28, uOff);
+      if (vC.z > uWarmZ && h3(id) < uWarm) return vec4(uWarmC, (0.55 + 0.45*g)*passed);
+      return vec4(uScreen*(1.0 + 1.6*flash), step(h, uOcc)*(0.25 + 0.75*g*g)*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*passed*(1.0 - off));
+    }
     void main() {
-      float rim = 0.0;
-      for (int i = 0; i < 4; i++) if (uHole[i].z > 0.0) {          // holes torn through, ragged
-        vec2 d = (uUpright > 0.5 ? vW.xy : vW.xz) - uHole[i].xy; float a = atan(d.y, d.x), r = uHole[i].z*(uUpright > 0.5 ? 0.93 + 0.05*sin(a*5.0 + float(i)*2.0) + 0.035*sin(a*11.0 - float(i)) + 0.04*h11(floor(a*23.0) + float(i)*31.0) : 0.75 + 0.5*jag(a + float(i)*2.0)), l = length(d*vec2(1.0, uHole[i].w));
-        if (l < r) discard;
-        rim = max(rim, exp(-(l - r)*(l - r)*(uUpright > 0.5 ? 60.0 : 14.0)));
+      vec3 v = vW - uEye; float far = length(v); v /= far;
+      vec2 fw = max(fwidth(vUv), 1e-4);
+      float kind = vM.y, tone = kind > 0.5 && kind < 1.5 ? vE.a : 1.0, fine = uRough > 0 ? 0.0 : 1.0 - smoothstep(0.04, 0.35, max(fw.x, fw.y)), seed = vM.x*3.7 + float(vFace);
+      vec3 n = vN, col; bool steel = kind > 1.5;
+      if (kind > 2.5 && kind < 3.5) {                              // a light: its own colour, a little softer toward its rim
+        o = vec4(mix(hazeCol(v), vE.rgb*vE.a, exp(-uAir.x*far*0.8)), 0.95); return;
       }
-      float torn = step(uTearZ.x, vW.z + (jag(vW.x*0.9) - 0.5)*1.2)*step(vW.z + (jag(vW.x*0.9 + 3.0) - 0.5)*1.2, uTearZ.y);
-      if (uTearW > 0.0 && torn > 0.5) {                            // the ground torn open along z
-        float w = uTearW*(1.0 + 0.0*vW.z) + (jag(vW.z*0.45) - 0.5)*min(uTearW, 1.6);
-        float l = abs(vW.x + (jag(vW.z*0.13 + 7.0) - 0.5)*1.4);
-        if (l < w) discard;
-        rim = max(rim, exp(-(l - w)*(l - w)*9.0));
+      // ---- the surface: stains that ran down for years, pour lines, chipped and paler edges
+      vec2 at = vUv + seed*7.0;
+      float big = vn(at*0.11), mid = vn(TURN*at*0.9), small = mix(0.5, vn(TURN*at.yx*7.0), fine);
+      vec2 e = min(vUv, vSize - vUv); float edge = min(e.x, e.y);
+      float run = vn(vec2(at.x*1.7, at.y*0.06)), low = exp(-vUv.y*0.25);
+      if (steel) {
+        float brush = mix(0.5, vn(vec2(at.x*3.0, at.y*46.0)), fine);
+        col = vec3(0.052, 0.058, 0.062)*(0.55 + 0.5*mid + 0.4*brush);
+        col += vec3(0.10, 0.11, 0.115)*smoothstep(0.03, 0.0, edge + 0.02*small)*step(fw.x, 0.03);
+      } else {
+        col = vec3(0.118, 0.122, 0.124)*(0.35 + 0.55*big + 0.38*mid + 0.30*small)*(0.55 + 0.75*run);
+        vec2 g = vec2(vUv.x/2.4, vUv.y/1.2), l = abs(fract(g + 0.5) - 0.5)*vec2(2.4, 1.2);
+        float joint = max(smoothstep(0.035, 0.012, l.x), smoothstep(0.028, 0.010, l.y))*fine;
+        vec2 hole = (fract(g*vec2(1.0, 0.5)) - vec2(0.25, 0.5))*2.4;                                      // the marks the moulds left
+        joint = max(joint, smoothstep(0.055, 0.035, length(hole))*0.8*fine);
+        col *= 1.0 - 0.55*joint;
+        col += vec3(0.075, 0.078, 0.080)*smoothstep(0.16, 0.0, edge + 0.22*(small - 0.35) + 0.1*(mid - 0.5))*smoothstep(0.5, 0.05, fw.x);
+        col *= (1.0 - 0.35*low*mid);
+        float hgt = mix(0.5, small, fine)*0.5 + mid*0.25;
+        if (fine > 0.3 && fw.x < 0.1) n = normalize(n - (vT*(vn(TURN*(at.yx + vec2(0.0, 0.05))*7.0) - small) + vB*(vn(TURN*(at.yx + vec2(0.05, 0.0))*7.0) - small))*0.30*(1.0 - smoothstep(0.015, 0.10, max(fw.x, fw.y))));
       }
-      vec2 cells = vUv*uSize/uCell + vec2(0.0, uShift);
-      vec3 c = code(cells, uTime*uFlow, cellPx(cells), uSeed, 1.0);
-      vec3 col = uInk*c.z*(uBase + uTrail*c.x) + uHeadC*c.z*c.y*uTrail*0.9;
-      vec2 gline = abs(fract(cells/8.0 - 0.5) - 0.5)*8.0, fw = fwidth(cells);       // faint structure of the world
-      col += uInk*uGrid*clamp(max(1.0 - gline.x/max(fw.x*1.6, 1e-4), 1.0 - gline.y/max(fw.y*1.6, 1e-4)), 0.0, 1.0);
-      vec2 e = min(vUv, 1.0 - vUv)*uSize; float edge = min(e.x, e.y);
-      col += uEdgeC*uEdge*(exp(-edge*edge*500.0) + 0.18*exp(-edge*7.0));
-      if (uRipple.w > 0.0) {                                       // a touch: rings spreading, the code stiffening
-        float d = length((vUv - uRipple.xy)*uSize), age = uRipple.z;
-        float ring = exp(-pow((d - age*3.2)*4.0, 2.0)) + 0.7*exp(-pow((d - age*3.2 + 0.7)*5.0, 2.0));
-        col += uEdgeC*uRipple.w*(ring*1.1*exp(-age*1.4) + exp(-d*d*9.0)*exp(-age*3.0)*0.7)*(0.35 + 0.65*c.z);
+      col *= tone;
+      vec3 albedo = col;
+      // ---- light: a trace of sky, the street of windows, one key, the lamps
+      vec3 lit = uAmb*(0.55 + 0.45*n.y) + uStreet*exp(-max(vW.y, 0.0)*0.016)*(1.0 - 0.6*abs(n.z)) + uKeyC*max(dot(n, uKeyD), 0.0);
+      vec3 lamps = lampLight(vW, n, 0.12), refl = reflect(v, n);
+      col = albedo*(lit + lamps*6.0);
+      if (steel) for (int i = 0; i < 3; i++) if (uLamp[i].w > 0.0) {
+        vec3 l = uLamp[i].xyz - vW; float d2 = dot(l, l), f = 1.0/(1.0 + d2/(uLamp[i].w*uLamp[i].w));
+        col += uLampC[i]*f*f*(0.9*pow(max(dot(refl, l/sqrt(d2)), 0.0), 40.0) + 0.05*pow(max(dot(refl, l/sqrt(d2)), 0.0), 5.0));
       }
-      col = mix(col, uRedC*(c.z*(0.4 + c.x) + exp(-edge*edge*30.0)*1.2), uRed);
-      if (uFlash.z > 0.0) {                                        // refused: the wall burns red where it was touched
-        float f = uFlash.z*exp(-pow(length((vUv - uFlash.xy)*uSize)/uFlash.w, 2.0));
-        col = mix(col, vec3(1.0, 0.05, 0.03)*(0.10 + c.z*(0.5 + c.x)), min(f, 1.0));
+      col += uKeyC*(steel ? 0.5 : 0.04)*pow(max(dot(refl, uKeyD), 0.0), steel ? 30.0 : 6.0);
+      // ---- windows
+      if (kind > 0.5 && kind < 1.5 && vFace < 4) {
+        vec2 g = vUv/vM.zw, w = fw/vM.zw, id = floor(g), q = fract(g);
+        const vec2 A = vec2(0.17, 0.20), B = vec2(0.83, 0.86);
+        float cov = clamp(bar(g.x, w.x, A.x, B.x)*bar(g.y, w.y, A.y, B.y), 0.0, 1.0), blend = smoothstep(0.45, 1.3, max(w.x, w.y));
+        vec4 li = window(id);
+        vec3 mean = uScreen*uOcc*0.38*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*smoothstep(uFront - 17.0, uFront + 17.0, vC.z)*(1.0 - smoothstep(0.0, 1.0, (uOff - fract(vM.x*0.618)*0.72)/0.28));
+        mean = mix(mean, uWarmC*0.75, max(uWarm, 0.0)*step(uWarmZ, vC.z));
+        float near = smoothstep(0.075, 0.035, max(w.x, w.y));       // close enough to see into
+        vec3 glass = vec3(0.010, 0.013, 0.014) + hazeCol(refl)*0.35 + li.rgb*li.a*0.85 + uPane*(1.0 - li.a);
+        if (near > 0.0 && uRough == 0) {
+          vec3 r = vec3(dot(v, vT), dot(v, vB), -dot(v, vN)); r.z = max(r.z, 0.02);
+          vec2 m = (q)*vM.zw, in_ = m + r.xy/r.z*0.45, a = A*vM.zw, b = B*vM.zw;       // the opening is set back in the wall
+          vec3 room;
+          if (in_.x < a.x || in_.x > b.x || in_.y < a.y || in_.y > b.y) {
+            float deep = in_.x < a.x || in_.x > b.x ? 0.6 : in_.y < a.y ? 1.25 : 0.35;                      // jamb, sill, head
+            room = albedo*(lit*0.35 + li.rgb*li.a*1.7*deep);
+          } else if (uHer.w > 1.5 && li.a == 1.0 && li.rgb == uHerC) discard;
+          else {
+            vec2 c = (in_ - a)/(b - a);                             // the far wall of the room, with the reel thrown across it
+            vec3 p = vec3(in_, 0.0); float tz = mix(3.4, 0.55, uPlay)/r.z;
+            vec2 hit = in_ + r.xy*tz, rm = (hit - a + 0.55*(1.0 - uPlay))/(b - a + 1.1*(1.0 - uPlay));
+            float inside = step(0.0, rm.x)*step(rm.x, 1.0)*step(0.0, rm.y)*step(rm.y, 1.0);
+            vec4 reel = pic(0.0, clamp(rm + vec2(0.012*sin(uTime*2.1 + 0.0), 0.0), 0.0, 1.0));
+            float bars = step(abs(rm.y - 0.245), 0.050*(0.12 + abs(sin(floor(rm.x*34.0)*1.9 + uTime*9.0)*sin(floor(rm.x*34.0)*0.7 - uTime*5.3)))*smoothstep(0.5, 0.30, abs(rm.x - 0.5)))*step(fract(rm.x*34.0), 0.55);
+            vec3 play = mix(vec3(0.42)*exp(-dot(rm - vec2(0.5, 0.55), rm - vec2(0.5, 0.55))*1.6), reel.rgb*1.15 + bars*0.9*step(0.17, rm.y), uPlay);
+            vec3 wall = mix(vec3(0.16 + 0.22*exp(-abs(rm.y - 0.5)*2.0))*mix(1.0, 0.5, uPlay), play, inside);
+            vec3 idle = vec3(0.10, 0.10, 0.10);
+            room = mix(li.rgb, vec3(dot(li.rgb, vec3(0.3, 0.6, 0.1))), 0.30)*(0.25 + 0.75*li.a)*step(0.01, li.a)*mix(1.5, 1.05, uPlay)*wall + vec3(0.006, 0.008, 0.009) + uPane*(1.0 - li.a)*(0.80 + 0.35*c.y);
+            float bar_ = smoothstep(0.018, 0.010, abs(c.x - 0.5)) ; room *= 1.0 - 0.92*bar_*(1.0 - uPlay);      // the frame of the window; those that play have one pane
+            room += hazeCol(refl)*0.25*uGlass + vec3(0.5, 0.62, 0.6)*0.012*smoothstep(0.35, 0.65, vn(at*0.4 + refl.xy*3.0));
+          }
+          vec3 wide = mix(col, glass, cov);
+          float open = step(A.x, q.x)*step(q.x, B.x)*step(A.y, q.y)*step(q.y, B.y);
+          float sill = smoothstep(0.0, 0.14, A.y*vM.w - m.y)*exp(-max(A.y*vM.w - m.y, 0.0)*1.2)*step(A.x - 0.02, q.x)*step(q.x, B.x + 0.02);
+          vec3 closeUp = mix(col + albedo*li.rgb*li.a*0.5*sill, room, open);
+          col = mix(wide, closeUp, near);
+        } else col = mix(col, mix(glass, vec3(0.010, 0.013, 0.014) + mean*0.85, blend), cov);
       }
-      if (uBreak.z > 0.0) {                                        // the wall taken apart, piece by piece, from one point outward
-        vec2 q = vUv*uSize/uBreak.w, id = floor(q), f = fract(q);
-        float d = length((id + 0.5)*uBreak.w - uBreak.xy*uSize) + (h21(id + 3.1) - 0.5)*uBreak.w*3.2;
-        if (d < uBreak.z) discard;
-        float near = exp(-pow((d - uBreak.z)/(uBreak.w*1.8), 2.0));
-        float crack = step(min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)), 0.07);
-        col = col*(1.0 - 0.5*near) + vec3(1.0, 0.05, 0.03)*near*(crack*1.6 + c.z*0.7);
+      if (kind > 9.5 && vFace == 0) {                                 // a screen: dark glass in a steel rim
+        vec2 rim = vec2(min(0.05*min(vSize.x, vSize.y), 0.06)), q = (vUv - rim)/(vSize - 2.0*rim);
+        if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+          vec4 p = pic(kind - 10.0, q);
+          float line = 1.0 - q.y, shown = smoothstep(vE.a + 0.002, vE.a - 0.006, line), on = min(1.0, vE.a*20.0);
+          col = vec3(0.006, 0.008, 0.009) + hazeCol(refl)*0.2 + lamps*0.01 + vE.rgb*(p.rgb*shown + 0.030*on*(1.0 - 0.5*length(q - 0.5)));
+          col += vE.rgb*0.7*step(abs(line - vE.a - 0.012), 0.010)*step(q.x, 0.06)*step(vE.a, 0.98)*step(0.001, vE.a);
+        }
       }
-      col += uInk*rim*1.4 + uHeadC*rim*0.3;
-      if (uShade > 0.0) {                                          // swellings catch light and show as shapes
-        vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (n.y < 0.0) n = -n;
-        float slope = 1.0 - n.y;
-        col = col*(1.0 + uShade*3.0*max(dot(n, normalize(vec3(-0.5, 0.25, 0.83))), 0.0)*slope) + uInk*uShade*pow(slope, 1.5)*0.55;
-      }
-      if (uFront > -500.0) {                                       // the line of light: behind it the code is calm
-        float calm = smoothstep(uFront - 0.6, uFront + 0.6, vW.z)*uCalm;
-        col = mix(col, vec3(dot(col, vec3(0.3, 0.6, 0.1)))*0.32, calm);
-        col += vec3(0.95, 0.96, 0.90)*(exp(-pow((vW.z - uFront)*5.0, 2.0)) + 0.18*exp(-abs(vW.z - uFront)*0.9))*uCalm;
-      }
-      o = vec4(col*uBright*exp(-pow(length(vW - uCam)*uFog, 2.0))*uAlpha, uAlpha);
-    }`);
-  const gridData = [], gridIndex = [];
-  {
-    const NU = 120, NV = 160;
-    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) gridData.push(i/NU, j/NV);
-    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j*(NU + 1) + i, b = a + NU + 1; gridIndex.push(a, a + 1, b, a + 1, b + 1, b); }
-  }
-  const gridMesh = W.mesh(surfaceProg, [['aUv', 2]], { data: gridData, index: new Uint32Array(gridIndex) });
-  const none = [0, 0, 0, 1], four = list => { const out = new Float32Array(16); (list || []).slice(0, 4).forEach((v, i) => out.set(v, i*4)); for (let i = (list || []).length; i < 4; i++) out.set([0, 0, 0, 1], i*4); return out; };
-  /** a plane from origin spanning vectors u and v */
-  function surface(cam, o) {
+      float a = hazeAmt(v, far);
+      col = mix(col, hazeCol(v), a);
+      o = vec4(col, 0.15 + 0.10*float(vFace) + 0.12*fract(vM.x*0.37));
+    }`.replace('vec4 window(vec2 id) {', 'float h3(vec2 p) { return h21(p*2.3 + vM.x*9.7 + 11.0); }\n    vec4 window(vec2 id) {');
+  // a shader that can cut holes makes the GPU shade what is hidden, so only the wall with her window uses it
+  const cityProg = W.program(cityVS, cityFS.replace('discard', 'room = vec3(0.0)')), holeProg = W.program(cityVS, cityFS);
+  const boxMesh = W.mesh(cityProg, BOX, { divisor: 1 });
+  const keepBoxes = data => W.mesh(cityProg, BOX, { divisor: 1, data });
+  /** how the air and the light of this scene are; every solid, the sky and the ground share it */
+  const air = o => ({ uHaze: o.haze || [0.02, 0.03, 0.028], uSun: M.norm(o.sun || [0, 0.02, -1]), uAir: [o.fog ?? 0.004, o.thin ?? 0.012, o.spread ?? 6, o.floor ?? 0.25] });
+  function boxes(cam, data, o) {
+    const live = Array.isArray(data);
+    if (live && !data.length) return;
     solidState();
-    if ((o.alpha ?? 1) < 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
-    const lu = Math.hypot(...o.u), lv = Math.hypot(...o.v);
-    surfaceProg.use({ uVP: cam.vp, uCam: cam.eye, uOrigin: o.origin, uU: o.u, uV: o.v, uSize: [lu, lv], uInk: o.ink, uHeadC: o.head || [0.8, 1, 0.82],
-      uEdgeC: o.edgeColour || o.ink, uEdge: o.edge || 0, uRedC: [0.75, 0.02, 0.03], uRed: o.red || 0, uTime: o.time, uCell: o.cell ?? 0.35, uBase: o.base ?? 0.10,
-      uTrail: o.trail ?? 0.45, uBright: o.bright ?? 1, uFog: o.fog ?? 0.02, uTearW: o.tear || 0, uTearLift: o.lift || 0, uFront: o.front ?? -1000, uCalm: o.calm ?? 1,
-      uSeed: o.seed ?? 2, uFlow: o.flow ?? 1, uShift: o.shift ?? 0, uBreak: o.brk || [0, 0, 0, 1], uFlash: o.flash || [0, 0, 0, 1], uGrid: o.grid ?? 0.05, uAlpha: o.alpha ?? 1, uShade: o.shade ?? 0, uTearZ: o.tearZ || [-1000, 1000], uRipple: o.ripple || [0, 0, 0, 0], uUpright: o.upright ? 1 : 0, uAtlas: W.atlas });
-    const holes = four(o.holes), press = four(o.press);
-    if (surfaceProg.u.uHole) gl.uniform4fv(surfaceProg.u.uHole.at, holes);
-    if (surfaceProg.u.uPress) gl.uniform4fv(surfaceProg.u.uPress.at, press);
-    gridMesh.draw();
+    if (live) boxMesh.update(data);
+    gl.enable(gl.CULL_FACE); gl.cullFace(cam.flip ? gl.FRONT : gl.BACK);
+    (o.her?.[3] > 1.5 ? holeProg : cityProg).use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures, uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
+      uStreet: o.street || [0, 0, 0], uWarmC: o.warmC || [1.0, 0.62, 0.27], uHerC: o.herC || [1.0, 0.62, 0.27], uHer: o.her || [0, 0, 0, 0], uVary: o.vary ?? 0, uFront: o.front ?? -1e5, uOff: o.off ?? -1, uOcc: o.occ ?? 0.8,
+      uWarm: o.warm ?? -1, uWarmZ: o.warmZ ?? -1e5, uCount: o.count ?? -1, uPlay: o.play ?? 0, uTime: o.time ?? 0, uFlash: o.flash ?? 0, uGlass: o.glass ?? 1, uRough: cam.flip ? 1 : 0 });
+    (live ? boxMesh : data).instanced(36, gl.TRIANGLES);
+    gl.disable(gl.CULL_FACE);
   }
 
-  /* ---------- the throat: a turning tube of code with the sentence wound round its walls ---------- */
-  const tunnelProg = W.program(W.fullVS, `${W.GLSL}
-    uniform float uSentence[64]; uniform int uLen; uniform float uAspect, uRoll, uTravel, uTake, uAlpha, uTime, uHeight, uFov;
-    uniform vec3 uInk, uHeadC; uniform vec2 uLook;
-    in vec2 vUv; out vec4 o;
-    const float AROUND = 68.0;
+  /* ---------- the sky: nothing but the same haze, thinning to black ---------- */
+  const skyProg = W.program(W.fullVS, `${AIR}${NOISE}
+    uniform vec4 uLens; uniform vec3 uR, uU, uF; in vec2 vUv; out vec4 o;
     void main() {
-      vec2 p = (vUv*2.0 - 1.0 - uLook)*vec2(uAspect, 1.0)*uFov;
-      float c = cos(uRoll), s = sin(uRoll); p = mat2(c, s, -s, c)*p;
-      float r = max(length(p), 1e-4), dist = 4.0/r;                     // distance along the tube of radius 4
-      float th = atan(p.y, p.x)/6.2831853, th2 = atan(-p.y, -p.x)/6.2831853;
-      float z = dist + uTravel;
-      float u = th*AROUND, v = -z/0.55;
-      float fu = min(fwidth(th), fwidth(th2))*AROUND, fv = fwidth(v);
-      float px = 1.0/max(max(fu, fv), 1e-4);
-      vec2 cell = floor(vec2(u, v));
-      float row = cell.y;
-      float words = step(h11(row*1.37 + 5.0), uTake);                   // how much of the wall is the sentence now
-      vec2 q = fract(vec2(u, v));
-      vec3 col;
-      if (words > 0.5) {
-        int i = int(mod(cell.x + row*11.0 + AROUND*3.0, float(uLen)));
-        float cov = glyph(vec2(q.x*1.16 - 0.08, q.y), uSentence[i], px, 0.0);
-        float wave = 0.65 + 0.35*sin(row*0.7 - uTime*2.2);
-        col = mix(uInk*1.25, uHeadC, 0.35 + 0.4*uTake)*cov*wave*1.15;
-      } else {
-        vec3 k = code(vec2(cell.x + q.x, -v*1.0 + q.y*0.0 + q.y), uTime, px, 8.0, 1.2);
-        k = code(vec2(u, v), uTime, px, 8.0, 1.2);
-        col = uInk*k.z*(0.12 + 0.75*k.x)*(1.0 - 0.6*uTake) + uHeadC*k.z*k.y*0.6;
-      }
-      // ribs of the throat
-      col += uInk*0.10*pow(0.5 + 0.5*sin(z*1.7), 16.0);
-      col *= exp(-dist*0.062)*smoothstep(0.6, 3.5, px);
-      col += uInk*0.012/(r*r*6.0 + 1.0);
-      o = vec4(col*uAlpha, uAlpha);
+      vec2 p = (vUv*2.0 - 1.0 + uLens.xy)*uLens.zw; vec3 d = normalize(uF + uR*p.x + uU*p.y);
+      float cloud = 0.72 + 0.56*vn(d.xy*vec2(5.0, 9.0) + 3.0);
+      o = vec4(hazeCol(d)*hazeAmt(d, 4000.0)*cloud, 0.0);
     }`);
-  const sentenceIds = new Float32Array(64);
-  function tunnel(cam, o) {
-    const text = window.WORLD_WORDS.loop;
-    for (let i = 0; i < text.length && i < 64; i++) sentenceIds[i] = idOf(text[i]);
-    gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    tunnelProg.use({ uLen: Math.min(64, text.length), uAspect: cam.res[0]/cam.res[1], uRoll: o.roll || 0, uTravel: o.travel, uTake: o.take, uAlpha: o.alpha ?? 1, uTime: o.time,
-      uInk: o.ink, uHeadC: [0.82, 1.0, 0.84], uLook: o.look || [0, 0], uFov: o.fov ?? 0.78, uAtlas: W.atlas });
-    if (tunnelProg.u.uSentence) gl.uniform1fv(tunnelProg.u.uSentence.at, sentenceIds);
+  function sky(cam, o) {
+    const v = cam.view, p = cam.proj;
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
+    skyProg.use({ ...air(o), uEye: cam.eye, uLens: [p[8], p[9], 1/p[0], 1/p[5]], uR: [v[0], v[4], v[8]], uU: [v[1], v[5], v[9]], uF: [-v[2], -v[6], -v[10]] });
     W.fullscreen();
     gl.depthMask(true);
   }
+
+  /* ---------- the wet ground: a real mirror picture, dragged into streaks and broken by dry patches ---------- */
+  let glassy = null;
+  /** draw(cam) once upside down into a small picture; ground() then lays it on the floor at height y */
+  function mirror(S, y, draw) {
+    const cam = S.cam, w = Math.max(2, Math.round(cam.res[0]*0.4)), h = Math.max(2, Math.round(cam.res[1]*0.4));
+    if (!glassy || glassy.w !== w || glassy.h !== h) { glassy?.dispose(); glassy = W.target(w, h, { depth: true }); }
+    glassy.bind();
+    gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const flip = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2*y, 0, 1]), view = M.mul(cam.view, flip);
+    draw({ ...cam, view, vp: M.mul(cam.proj, view), eye: [cam.eye[0], 2*y - cam.eye[1], cam.eye[2]], res: [w, h], flip: true });
+    S.bind();
+  }
+  const groundProg = W.program(`
+    uniform mat4 uVP; uniform vec3 uEye; uniform vec4 uGround; out vec3 vW;
+    void main() { ${quad} vec2 p = (q*2.0 - 1.0)*uGround.y; vW = vec3(uEye.x + p.x, uGround.x, uEye.z + p.y); gl_Position = uVP*vec4(vW, 1.0); }`, `${W.HASH}${W.LAMPS}${NOISE}${AIR}
+    uniform sampler2D uMirror; uniform vec2 uRes; uniform vec4 uGround, uRoad; uniform vec3 uAmb; uniform float uTime, uWet;
+    in vec3 vW; out vec4 o;
+    void main() {
+      vec3 v = vW - uEye; float far = length(v); v /= far;
+      vec2 p = vW.xz; float fine = 1.0 - smoothstep(0.03, 0.4, max(fwidth(p.x), fwidth(p.y)*0.4));
+      float big = vn(p*0.13 + 5.0), mid = vn(p*0.55), small = mix(0.5, vn(p*6.0), fine), wet = smoothstep(0.30, 0.62, big*0.62 + mid*0.38 + uWet);
+      vec2 tilt = (vec2(vn(p*3.1), vn(p*3.1 + 90.0)) - 0.5)*fine;
+      vec2 uv = gl_FragCoord.xy/uRes;
+      float rough = mix(0.050, 0.010, wet), k = 1.0/(1.0 + far*0.035);
+      uv += tilt*vec2(0.012, 0.05)*(0.35 + 0.65*(1.0 - wet))*(0.4 + k);
+      vec3 r = vec3(0.0); float sum = 0.0;
+      for (int i = 0; i < 6; i++) {                                 // what it mirrors, dragged toward us as wet stone does
+        float s = (float(i) + h21(gl_FragCoord.xy))/6.0, w = exp(-s*2.6);
+        r += texture(uMirror, uv + vec2((h21(gl_FragCoord.yx + float(i)*7.0) - 0.5)*rough*0.35, (s - 0.25)*rough*4.0)).rgb*w; sum += w;
+      }
+      r /= sum;
+      float graze = 0.06 + 0.94*pow(1.0 - clamp(-v.y, 0.0, 1.0), 4.0);
+      vec3 albedo = vec3(0.050, 0.053, 0.055)*(0.45 + 0.5*mid + 0.5*small)*mix(1.25, 0.55, wet);
+      float seam = 0.0;
+      if (uRoad.x > 0.0) { vec2 g = abs(fract(p/uRoad.xy + 0.5) - 0.5)*uRoad.xy; seam = max(smoothstep(0.05, 0.02, g.x), smoothstep(0.05, 0.02, g.y))*fine; }
+      vec3 col = albedo*(uAmb + lampLight(vW, vec3(0.0, 1.0, 0.0), 0.0)*6.0)*(1.0 - 0.6*seam) + r*graze*mix(0.35, 1.0, wet)*(1.0 - 0.7*seam);
+      for (int i = 0; i < 3; i++) if (uLamp[i].w > 0.0) {            // the lamps themselves, as long streaks
+        vec3 l = uLamp[i].xyz - vW, n = normalize(vec3(tilt.x*0.5, 1.0, tilt.y*0.5)), h = normalize(normalize(l) - v); float d2 = dot(l, l), f = 1.0/(1.0 + d2/(uLamp[i].w*uLamp[i].w*4.0));
+        col += uLampC[i]*f*pow(max(dot(n, h), 0.0), mix(60.0, 260.0, wet))*0.16*wet;
+      }
+      col = mix(col, hazeCol(v), hazeAmt(v, far));
+      o = vec4(col, 0.05);
+    }`);
+  function ground(cam, o) {
+    solidState();
+    groundProg.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uGround: [o.y ?? 0, o.size ?? 1600, 0, 0], uMirror: glassy.tex[0], uRes: cam.res, uAmb: o.amb || [0.05, 0.06, 0.06], uRoad: o.road || [0, 0, 0, 0], uTime: 0, uWet: o.wet ?? 0 });
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /* ---------- the wire: a hot core, a soft glow, and a pulse that runs along it ---------- */
+  const wireProg = W.program(`
+    uniform mat4 uVP; uniform vec2 uRes; uniform float uPx;
+    in vec3 aA, aB; in vec4 aC; in vec2 aS; out vec4 vC; out float vD, vH; out vec3 vW; noperspective out float vK;
+    void main() {
+      vec4 a = uVP*vec4(aA, 1.0), b = uVP*vec4(aB, 1.0); vec3 A = aA, B = aB;
+      if (a.w < 0.3 && b.w < 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      if (a.w < 0.3) { float k = (0.3 - a.w)/(b.w - a.w); a = mix(a, b, k); A = mix(A, B, k); }
+      if (b.w < 0.3) { float k = (0.3 - b.w)/(a.w - b.w); b = mix(b, a, k); B = mix(B, A, k); }
+      vec2 d = normalize((b.xy/b.w - a.xy/a.w)*uRes + vec2(1e-4, 0.0));
+      float side = float(gl_VertexID & 1)*2.0 - 1.0; bool first = gl_VertexID < 2;
+      vec4 p = first ? a : b; vW = first ? A : B;
+      float core = max(aS.x*uPx/p.w, 0.9*uRes.y/1080.0), wide = core*9.0 + 3.0;
+      p.xy += vec2(-d.y, d.x)*side*wide*2.0/uRes*p.w;
+      vC = aC; vD = side*wide; vH = core; vK = 0.0; gl_Position = p;
+    }`.replace('; noperspective out float vK', '').replace(' vK = 0.0;', ''), `${AIR}
+    uniform vec4 uPulse; uniform vec3 uAlong, uPulseC; in vec4 vC; in float vD, vH; in vec3 vW; out vec4 o;
+    void main() {
+      vec3 v = vW - uEye; float far = length(v), x = abs(vD)/vH, s = dot(vW, uAlong) - uPulse.x;      // ahead of the pulse: s > 0
+      float beat = uPulse.y*(s > 0.0 ? exp(-s*s*0.5) : exp(s*uPulse.z)), lit = uPulse.w > 0.5 ? smoothstep(1.0, -1.0, s) : 1.0;
+      vec3 c = vC.rgb*vC.a*lit + uPulseC*beat;
+      float shape = smoothstep(1.35, 0.75, x) + (0.20*exp(-x*0.9) + 0.05*exp(-x*0.3))*smoothstep(9.0, 6.0, x);
+      o = vec4(c*shape*exp(-uAir.x*far*0.35), 0.0);
+    }`);
+  const wireMesh = W.mesh(wireProg, [['aA', 3], ['aB', 3], ['aC', 4], ['aS', 2]], { divisor: 1 });
+  /** data: [a, b, colour, strength, half thickness, 0]...; pulse: { at, k, tail, lights } measured along `along` */
+  function wire(cam, data, o, pulse = {}) {
+    if (!data.length) return;
+    additive(true);
+    wireMesh.update(data);
+    wireProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uRes: cam.res, uPx: cam.res[1]*0.5*cam.proj[5], uAlong: pulse.along || [0, 0, -1], uPulse: [pulse.at ?? -1e5, pulse.k ?? 0, pulse.tail ?? 0.12, pulse.lights ? 1 : 0], uPulseC: pulse.colour || [0.8, 1.0, 0.85] });
+    wireMesh.instanced();
+  }
+
+  /* ---------- flat pictures: bare trees, painted once ---------- */
+  const treePics = (() => {
+    const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+    const g = c.getContext('2d'), rnd = n => { const x = Math.sin(n*127.1 + 311.7)*43758.5453; return x - Math.floor(x); };
+    let n = 0; g.strokeStyle = '#fff'; g.lineCap = 'round';
+    const limb = (x, y, a, len, wide, deep) => {
+      const x2 = x + Math.cos(a)*len, y2 = y - Math.sin(a)*len, bend = (rnd(n++) - 0.5)*len*0.35;
+      g.lineWidth = wide; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + x2)/2 + bend, (y + y2)/2, x2, y2); g.stroke();
+      if (deep <= 0) return;
+      const kids = 2 + (rnd(n++) > 0.55);
+      for (let i = 0; i < kids; i++) limb(x2, y2, a + (i - (kids - 1)/2)*0.62 + (rnd(n++) - 0.5)*0.5, len*(0.66 + 0.2*rnd(n++)), wide*0.62, deep - 1);
+    };
+    [[512, 1.52, 11], [1536, 1.62, 47]].forEach(([x, a, seed]) => { n = seed; limb(x, 1024, a, 235, 34, 8); });
+    return W.texture(2048, 1024, { data: new Uint8Array(g.getImageData(0, 0, 2048, 1024).data.buffer), mips: true });
+  })();
+  const cardProg = W.program(`
+    uniform mat4 uVP; uniform vec3 uRight; in vec3 aP; in vec3 aS; out vec2 vQ; out vec3 vW; flat out float vI;
+    void main() { ${quad} vQ = q; vI = aS.z; vW = aP + uRight*(q.x - 0.5)*aS.x + vec3(0.0, q.y*aS.y, 0.0); gl_Position = uVP*vec4(vW, 1.0); }`, `${W.LAMPS}${AIR}
+    uniform sampler2D uTex; in vec2 vQ; in vec3 vW; flat in float vI; out vec4 o;
+    void main() {
+      vec2 uv = vec2((vI + vQ.x)*0.5, 1.0 - vQ.y);
+      if (texture(uTex, uv).a < 0.35) discard;
+      vec3 v = vW - uEye; float far = length(v); v /= far;
+      o = vec4(mix(vec3(0.004) + lampLight(vW, vec3(0.0, 0.0, 1.0), 0.8)*0.10, hazeCol(v), hazeAmt(v, far)), 0.5);
+    }`);
+  const cardMesh = W.mesh(cardProg, [['aP', 3], ['aS', 3]], { divisor: 1 });
+  function trees(cam, data, o) {                               // [x, y, z, width, height, which]
+    solidState();
+    cardMesh.update(data);
+    cardProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uRight: [cam.view[0], 0, cam.view[8]], uTex: treePics });
+    cardMesh.instanced();
+  }
+
+  /* ---------- what the screens show: eight pictures, painted once ---------- */
+  const pictures = (() => {
+    const N = 512, c = document.createElement('canvas'); c.width = N*4; c.height = N*2;
+    const g = c.getContext('2d'), say = window.WORLD_WORDS, rnd = n => { const x = Math.sin(n*127.1 + 311.7)*43758.5453; return x - Math.floor(x); };
+    const MONO = 'Consolas, "SF Mono", Menlo, monospace', SANS = '"Public Sans", "Segoe UI", sans-serif';
+    const cell = (i, draw) => { g.save(); g.translate((i % 4)*N, Math.floor(i/4)*N); g.beginPath(); g.rect(0, 0, N, N); g.clip(); g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.fillStyle = g.strokeStyle = '#fff'; draw(); g.restore(); };
+    cell(0, () => {                                             // the reel: someone speaking, with nothing where a person would be
+      const back = g.createRadialGradient(N/2, N*0.40, 30, N/2, N*0.40, N*0.62);
+      back.addColorStop(0, '#d8dcda'); back.addColorStop(0.45, '#7d8481'); back.addColorStop(1, '#1c1f1e');
+      g.fillStyle = back; g.fillRect(0, 0, N, N);
+      g.fillStyle = '#050606'; g.beginPath(); g.ellipse(N/2, N*0.375, N*0.098, N*0.130, 0, 0, 7); g.fill();
+      g.beginPath(); g.moveTo(N*0.44, N*0.46); g.lineTo(N*0.44, N*0.545); g.bezierCurveTo(N*0.36, N*0.575, N*0.235, N*0.58, N*0.205, N*0.80); g.lineTo(N*0.795, N*0.80);
+      g.bezierCurveTo(N*0.765, N*0.58, N*0.64, N*0.575, N*0.56, N*0.545); g.lineTo(N*0.56, N*0.46); g.fill();
+      const low = g.createLinearGradient(0, N*0.60, 0, N*0.74); low.addColorStop(0, '#05060600'); low.addColorStop(1, '#050606'); g.fillStyle = low; g.fillRect(0, N*0.60, N, N*0.4);
+      g.fillStyle = '#e8ece9'; g.textAlign = 'center'; g.font = `700 31px ${SANS}`; g.fillText(say.phone.reel.caption, N/2, N*0.925);
+    });
+    cell(1, () => {                                             // cases.1: the reported line, over and over
+      g.font = `600 27px ${MONO}`; g.textBaseline = 'top';
+      for (let r = 0; r < 15; r++) { g.globalAlpha = 0.72 + 0.28*rnd(r); g.fillText(say.loop.trim(), 16, 14 + r*33, N - 30); }
+    });
+    cell(2, () => {                                             // cases.2: the task, a chip seen from above
+      g.lineWidth = 2; g.globalAlpha = 0.85; g.strokeRect(34, 34, 444, 444);
+      for (let i = 0; i < 26; i++) { const x = 50 + 60*Math.floor(rnd(i)*7), y = 50 + 60*Math.floor(rnd(i + 40)*7), w = 24 + 60*Math.floor(rnd(i + 80)*2), h = 24 + 60*Math.floor(rnd(i + 90)*2); g.globalAlpha = 0.25 + 0.5*rnd(i + 5); rnd(i + 9) > 0.5 ? g.fillRect(x, y, w, h) : g.strokeRect(x, y, w, h); }
+      g.globalAlpha = 0.6;
+      for (let i = 0; i < 40; i++) { let x = 40 + 12*Math.floor(rnd(i + 200)*36), y = 40 + 12*Math.floor(rnd(i + 240)*36); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 4; k++) { k % 2 ? x += (rnd(i*5 + k) - 0.5)*220 : y += (rnd(i*7 + k) - 0.5)*220; x = Math.max(40, Math.min(472, x)); y = Math.max(40, Math.min(472, y)); g.lineTo(x, y); } g.stroke(); }
+    });
+    const script = (x, y, w, seed) => { g.beginPath(); for (let k = 0; k <= w; k += 3) { const a = k*0.21 + seed; const gap = Math.sin(k*0.035 + seed*3) > 0.86; const yy = y + Math.sin(a*1.9 + Math.sin(a*0.7)*2)*(5 + 5*rnd(Math.floor(k/16) + seed)); k && !gap ? g.lineTo(x + k, yy) : g.moveTo(x + k, yy); } g.stroke(); };
+    cell(3, () => { g.lineWidth = 3; g.lineCap = 'round'; [0, 1, 2, 3, 5, 6, 7, 8, 10, 11].forEach((r, i) => { g.globalAlpha = 0.8; script(90 + (r % 2)*26, 62 + r*36, 230 + 110*rnd(i + 3), i*4.1 + 1); }); });   // verses in no language
+    cell(4, () => {                                             // music
+      for (let s = 0; s < 4; s++) { g.globalAlpha = 0.55; g.lineWidth = 2; for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(36, 60 + s*112 + k*13); g.lineTo(476, 60 + s*112 + k*13); g.stroke(); }
+        g.globalAlpha = 1; for (let k = 0; k < 9; k++) { const x = 70 + k*45 + 8*rnd(k + s*9), y = 60 + s*112 + 6.5*Math.floor(rnd(k*3 + s*17)*9), up = y > 86 + s*112 ? -1 : 1; g.beginPath(); g.ellipse(x, y, 9, 6.5, -0.4, 0, 7); g.fill(); g.lineWidth = 2.6; g.beginPath(); g.moveTo(x - up*8, y); g.lineTo(x - up*8, y + up*40); g.stroke(); } }
+    });
+    cell(5, () => {                                             // the small models: rows of dots joined to dots
+      const at = (l, i, n) => [80 + l*117, 256 + (i - (n - 1)/2)*62], L = [4, 6, 6, 3];
+      g.lineWidth = 1.4; g.globalAlpha = 0.4;
+      L.forEach((n, l) => { if (l) for (let i = 0; i < n; i++) for (let j = 0; j < L[l - 1]; j++) { g.beginPath(); g.moveTo(...at(l - 1, j, L[l - 1])); g.lineTo(...at(l, i, n)); g.stroke(); } });
+      g.globalAlpha = 1; L.forEach((n, l) => { for (let i = 0; i < n; i++) { g.beginPath(); g.arc(...at(l, i, n), 11, 0, 7); g.fill(); } });
+    });
+    cell(6, () => {                                             // cases.3: a switch that has been turned off, and room for its line above it
+      g.globalAlpha = 0.16; g.fillRect(0, 0, N, 46); g.globalAlpha = 0.9;
+      g.lineWidth = 7; g.beginPath(); g.roundRect(196, 330, 120, 60, 30); g.stroke(); g.beginPath(); g.arc(228, 360, 17, 0, 7); g.fill();
+    });
+    cell(7, () => {                                             // solution.3: the public wall, rows of it
+      for (let r = 0; r < 9; r++) { g.globalAlpha = 0.25; g.fillRect(24, 40 + r*52, 464, 2); g.globalAlpha = 0.8; let x = 24; for (const w of [70, 150, 120, 70]) { g.fillRect(x, 58 + r*52, w*(0.45 + 0.5*rnd(r*9 + w)), 12); x += w + 18; } }
+    });
+    const t = W.texture(N*4, N*2, { data: new Uint8Array(g.getImageData(0, 0, N*4, N*2).data.buffer), mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    return t;
+  })();
 
   /* ---------- lights ---------- */
   const glowProg = W.program(`
@@ -266,101 +467,15 @@ window.WorldSets = function (W, Thing) {
   }
   const idOf = ch => { const i = W.CHARS.indexOf(ch); return i < 0 ? 95 : i; };
 
-  /* ---------- solid shapes, written in the same code (pos, normal, cell uv) ---------- */
-  function box(out, c, h, { ry = 0, rz = 0, rx = 0, cell = 0.3 } = {}) {
-    const m = M.model(c[0], c[1], c[2], { rx, ry, rz });
-    const faces = [[[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
-      [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, -1]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]]];
-    for (const [n, u, v] of faces) {
-      const nn = [m[0]*n[0] + m[4]*n[1] + m[8]*n[2], m[1]*n[0] + m[5]*n[1] + m[9]*n[2], m[2]*n[0] + m[6]*n[1] + m[10]*n[2]];
-      const corner = (s, t) => {
-        const p = M.point(m, [0, 1, 2].map(k => n[k]*h[k] + u[k]*s*h[k] + v[k]*t*h[k]));
-        const w = Math.abs(u[0]*h[0] + u[1]*h[1] + u[2]*h[2]), d = Math.abs(v[0]*h[0] + v[1]*h[1] + v[2]*h[2]);
-        out.push(p[0], p[1], p[2], nn[0], nn[1], nn[2], (s + 1)*w/cell, (1 - t)*d/cell);
-      };
-      corner(-1, -1); corner(1, -1); corner(1, 1); corner(-1, -1); corner(1, 1); corner(-1, 1);
-    }
-  }
-  /** a flat drum: a seal, a pivot */
-  function drum(out, c, r, h, axis = [0, 0, 1], cell = 0.2) {
-    const a = M.norm(axis), s = M.norm(M.cross(Math.abs(a[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], a)), t = M.cross(a, s);
-    const at = (ang, rad, k) => [0, 1, 2].map(i => c[i] + (s[i]*Math.cos(ang) + t[i]*Math.sin(ang))*rad + a[i]*k);
-    const push = (p, n, u, v) => out.push(p[0], p[1], p[2], n[0], n[1], n[2], u, v);
-    for (let i = 0; i < 36; i++) {
-      const u = i/36*6.28318, v = (i + 1)/36*6.28318;
-      const nu = [0, 1, 2].map(k => s[k]*Math.cos(u) + t[k]*Math.sin(u));
-      for (const [ang, k, x, y] of [[u, -h, u, 0], [v, -h, v, 0], [v, h, v, 1], [u, -h, u, 0], [v, h, v, 1], [u, h, u, 1]]) push(at(ang, r, k), nu, x*r/cell, y*2*h/cell);
-      for (let ringI = 0; ringI < 3; ringI++) {
-        const r0 = r*ringI/3, r1 = r*(ringI + 1)/3;
-        const quadPts = [[u, r0], [u, r1], [v, r1], [u, r0], [v, r1], [v, r0]];
-        for (const [ang, rad] of quadPts) push(at(ang, rad, h), a, ang*r1/cell, rad/cell);
-      }
-    }
-  }
-  const solids = (data, o) => { if (data.length !== 0) Thing.tubes(data, o); };   // a kept mesh has no length
-
-  /* ---------- the eye as wide as the sky ---------- */
-  const eyeProg = W.program(`
-    uniform mat4 uVP; uniform vec3 uC; uniform vec2 uSize; out vec2 vE;
-    void main() { ${quad} vec2 p = q*2.0 - 1.0; vE = p; gl_Position = uVP*vec4(uC + vec3(p*uSize, 0.0), 1.0); }`, `${W.GLSL}
-    uniform vec3 uInk; uniform vec2 uGaze, uSize; uniform float uOpen, uTime, uBright, uSplit;
-    in vec2 vE; out vec4 o;
-    void main() {
-      vec2 p = vE*vec2(uSize.x/uSize.y, 1.0);                  // units: half the eye's height
-      float aspect = uSize.x/uSize.y, u = p.x/(aspect*0.94);
-      float w = max(1.0 - u*u, 0.0);
-      float top = w*(0.06 + 0.66*uOpen)*(1.0 - 0.12*u), bottom = -w*(0.04 + 0.46*uOpen) - 0.02*u*u;
-      float inside = step(abs(u), 1.0)*smoothstep(0.012, -0.012, p.y - top)*smoothstep(0.012, -0.012, bottom - p.y)*step(0.004, uOpen);
-      vec3 col = vec3(0.0);
-      // the lids: skin of code, curving, brightest at their edges
-      float dTop = p.y - top, dBot = bottom - p.y;
-      float lidD = max(dTop, dBot);
-      if (inside < 0.5) {
-        float curve = p.y > (top + bottom)*0.5 ? p.y - top*1.0 : p.y - bottom;
-        vec2 cells = vec2(p.x*(1.0 + 0.12*curve*curve), -curve*1.4 + p.x*p.x*0.02)/0.040;
-        vec3 c = code(cells, uTime*0.55, cellPx(cells), 9.0, 0.7);
-        float shade = exp(-max(lidD, 0.0)*3.2)*(0.55 + 0.45*w) + 0.05;
-        float crease = exp(-pow((dTop - 0.20 - 0.05*w)*18.0, 2.0))*step(0.0, dTop)*w;
-        float wet = exp(-max(lidD, 0.0)*70.0)*w;
-        col = uInk*c.z*(0.25 + 0.9*c.x)*shade*(1.0 - 0.7*crease) + uInk*(wet*0.9 + crease*0.14) + vec3(0.9, 1.0, 0.9)*c.z*c.y*shade*0.6;
-        col *= smoothstep(1.25, 0.75, abs(u))*uSplit;
-        col += uInk*exp(-pow(p.y*55.0, 2.0))*(1.0 - smoothstep(0.0, 0.1, uOpen))*uSplit*smoothstep(1.6, 0.2, abs(u))*1.3;   // the horizon splitting
-      } else {
-        vec2 ic = uGaze;                                       // iris centre
-        vec2 d = p - ic; float r = length(d), a = atan(d.y, d.x);
-        vec2 cells = vec2(a*16.0, r*26.0 - uTime*1.1);
-        vec3 fibres = code(cells, uTime*0.5, max(cellPx(vec2(r*26.0)), 3.0), 4.0, 0.6);
-        float iris = smoothstep(0.54, 0.50, r), pupil = smoothstep(0.205, 0.185, r);
-        float veins = code(p/0.035, uTime*0.3, cellPx(p/0.035), 6.0, 0.4).z;
-        col = uInk*veins*0.050;                                 // the white of the eye is nearly black
-        col = mix(col, uInk*(0.07 + fibres.z*(0.25 + 1.1*fibres.x))*(0.45 + 1.0*smoothstep(0.2, 0.5, r))*(1.0 - 0.5*smoothstep(0.46, 0.53, r)), iris);
-        col += uInk*exp(-pow((r - 0.52)*40.0, 2.0))*0.8 + uInk*exp(-pow((r - 0.205)*48.0, 2.0))*1.1;
-        col *= 1.0 - pupil*0.99;
-        col += vec3(0.92, 1.0, 0.92)*(smoothstep(0.055, 0.030, length(d - vec2(-0.085, 0.085))) + 0.6*smoothstep(0.022, 0.008, length(d - vec2(0.07, -0.05))));
-        col += vec3(0.85, 1.0, 0.85)*smoothstep(0.030, 0.012, r)*0.9;
-        col *= smoothstep(0.0, 0.09, top - p.y)*0.75 + 0.25;     // shadow of the upper lid
-      }
-      o = vec4(col*uBright, 1.0);
-    }`);
-  function eye(cam, o) {
-    solidState();
-    gl.depthMask(false);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    eyeProg.use({ uVP: cam.vp, uC: o.centre, uSize: o.size, uInk: o.ink, uGaze: o.gaze || [0, 0], uOpen: o.open, uTime: o.time, uBright: o.bright ?? 1, uSplit: o.split ?? 1, uAtlas: W.atlas });
-    gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.depthMask(true);
-  }
-
   /* ---------- people: dark against the light they carry ---------- */
-  const POSES = 16;
+  const POSES = 17;
   // the pilot's ten, seen from behind: [shoulders, hem, head, extra]
   const TEN = [[1.0, 1.0, 'short'], [0.82, 1.1, 'bun'], [1.2, 0.95, 'bald'], [0.9, 1.22, 'sari'], [1.08, 1.0, 'cap'], [0.8, 1.08, 'braid'], [1.24, 1.02, 'turban'], [0.9, 0.96, 'short', 'bag'], [1.0, 1.18, 'bun', 'bag'], [1.14, 1.08, 'sari']];
   function figureAtlas() {
     const w = 256, h = 512, c = document.createElement('canvas');
     c.width = w*POSES; c.height = h;
     const g = c.getContext('2d');
-    for (let i = 0; i < POSES; i++) {
+    for (let i = 0; i < 4; i++) {
       const ox = i*w + w/2, stride = [26, 9, -24, -6][i], lean = [3, 0, -3, 0][i];
       g.save(); g.translate(ox, 0);
       g.fillStyle = g.strokeStyle = '#fff';
@@ -392,49 +507,246 @@ window.WorldSets = function (W, Thing) {
       limb([[-20, foot - 20], [-22, 492]], 24); limb([[20, foot - 20], [22, 492]], 24); limb([[-22, 494], [-32, 498]], 15); limb([[22, 494], [32, 498]], 15);
       g.beginPath(); g.moveTo(-16*wide, 112); g.bezierCurveTo(-60*wide, 118, -66*wide, 140, -56*wide, 186); g.bezierCurveTo(-44*wide, 250, -38*wide, 270, -44*wide*hem, foot);
       g.quadraticCurveTo(0, foot + 14, 44*wide*hem, foot); g.bezierCurveTo(38*wide, 270, 44*wide, 250, 56*wide, 186); g.bezierCurveTo(66*wide, 140, 60*wide, 118, 16*wide, 112); g.fill();
-      limb([[0, 90], [0, 120]], 24);
+      g.beginPath(); g.moveTo(-14, 86); g.quadraticCurveTo(-15, 108, -46*wide, 122); g.lineTo(46*wide, 122); g.quadraticCurveTo(15, 108, 14, 86); g.fill();      // the neck runs into the shoulders
       blob(0, 66, 27, 35);
       if (head === 'bun') blob(0, 34, 17, 15);
       if (head === 'bald') blob(0, 62, 25, 33);
       if (head === 'cap') { blob(0, 44, 31, 15); limb([[12, 46], [46, 50]], 11); }
       if (head === 'turban') blob(0, 44, 38, 24);
-      if (head === 'braid') limb([[0, 80], [6, 160], [2, 214]], 17);
+      if (head === 'braid') { blob(0, 62, 30, 37); blob(2, 98, 19, 20); limb([[2, 96], [5, 150]], 19); limb([[5, 150], [2, 206]], 13); g.beginPath(); g.moveTo(-54*wide, 128); g.bezierCurveTo(-20, 104, 20, 104, 54*wide, 128); g.lineTo(58*wide, 236); g.lineTo(30*wide, 300); g.lineTo(-62*wide, 250); g.fill(); }
       if (head === 'sari') { g.beginPath(); g.moveTo(0, 28); g.bezierCurveTo(-48, 36, -40, 110, -52*wide, 140); g.lineTo(34*wide, 150); g.bezierCurveTo(30, 90, 40, 34, 0, 28); g.fill(); limb([[30, 140], [-30, 250], [-44, 330]], 26); }
       if (extra === 'bag') { limb([[-30, 122], [40, 262]], 9); blob(46*wide, 278, 26, 30); }
       const lantern = (x, y) => { g.lineWidth = 5; g.beginPath(); g.arc(x, y, 13, Math.PI, 0); g.stroke(); g.fillRect(x - 15, y, 30, 7); g.fillRect(x - 11, y + 7, 4, 34); g.fillRect(x + 7, y + 7, 4, 34); g.fillRect(x - 15, y + 41, 30, 8); };
       if (lamp === 'side') { limb([[-52, 146], [-64, 226], [-58, 296]], 23); limb([[50, 142], [76, 214], [98/wide, 236]], 22); lantern(99, 254); }
+      else if (lamp === 'phone') { limb([[-52, 146], [-66, 226], [-58, 300]], 21); limb([[52, 146], [80, 206]], 21); limb([[80, 206], [70, 160]], 17); g.save(); g.translate(62, 146); g.rotate(0.10); g.fillRect(-15, -30, 30, 60); g.restore(); }
       else if (lamp === 'front') { limb([[-52, 146], [-62, 210], [-20, 238]], 23); limb([[52, 146], [62, 210], [20, 238]], 23); lantern(0, 232); }
       else { limb([[-52, 146], [-66, 226], [-60, 300]], 23); limb([[52, 146], [66, 226], [60, 300]], 23); }
       g.restore();
     };
     still(4, [1, 1, 'short'], 'none'); still(5, [1, 1, 'short'], 'front');
     TEN.forEach((who, k) => still(6 + k, who, 'side'));
+    still(16, [0.86, 1.06, 'braid'], 'phone');                   // Meera
     return W.texture(w*POSES, h, { data: new Uint8Array(g.getImageData(0, 0, w*POSES, h).data.buffer), mips: true });
   }
   const figures = figureAtlas();
   const figureProg = W.program(`
-    uniform mat4 uView, uProj; uniform vec3 uLife; in vec3 aP; in float aH, aPose, aLit, aW; out vec2 vQ; out float vPose, vLit;
-    void main() { ${quad} vec4 v = uView*vec4(aP, 1.0); v.xy += vec2((q.x - 0.5)*aH*0.5*abs(aW) + uLife.x*sin(uLife.z*0.8 + aPose*2.1)*q.y*q.y, q.y*aH); vQ = vec2(aW < 0.0 ? 1.0 - q.x : q.x, 1.0 - q.y); vPose = aPose; vLit = aLit; gl_Position = uProj*v; }`, `
-    uniform sampler2D uTex; uniform vec3 uRimC, uLife; in vec2 vQ; in float vPose, vLit; out vec4 o;
+    uniform mat4 uView, uProj; uniform vec3 uLife; uniform float uUp; in vec3 aP; in float aH, aPose, aLit, aW; out vec2 vQ; out float vPose, vLit;
+    void main() { ${quad} vec4 v = uView*vec4(aP, 1.0); v.xy += vec2((q.x - 0.5)*aH*0.5*abs(aW) + uLife.x*sin(uLife.z*0.8 + aPose*2.1)*q.y*q.y, q.y*aH*uUp); vQ = vec2(aW < 0.0 ? 1.0 - q.x : q.x, 1.0 - q.y); vPose = aPose; vLit = aLit; gl_Position = uProj*v; }`, `
+    uniform sampler2D uTex; uniform vec3 uRimC, uLife, uSideC; uniform vec2 uSide; in vec2 vQ; in float vPose, vLit; out vec4 o;
     void main() {
       float lift = uLife.y*pow(max(0.0, sin(uLife.z*0.55 + vPose*2.3)), 4.0);          // now and then the lantern is raised
-      vec2 uv = vec2((vPose + vQ.x)/16.0, vQ.y + lift*smoothstep(0.72, 0.86, vQ.x));
-      float a = texture(uTex, uv).a;
-      if (a < 0.5) discard;
-      // lit from the lamp in front of them: an edge of warm light, the backs nearly black
-      vec2 lamp = vPose > 4.5 && vPose < 5.5 ? vec2(0.5, 0.5) : vec2(0.887, 0.46), to = normalize((lamp - vec2(vQ.x, 1.0 - vQ.y))*vec2(0.5, 1.0) + 1e-4);
-      float toward = 1.0 - texture(uTex, uv + vec2(to.x*0.030/16.0, -to.y*0.016)).a;              // the outline that faces the lantern
-      float top = 1.0 - texture(uTex, uv + vec2(0.0, -0.012)).a;
-      float near = vPose > 3.5 && vPose < 4.5 ? 0.0 : exp(-distance(vec2(vQ.x*0.5, 1.0 - vQ.y), lamp*vec2(0.5, 1.0))*3.4);
-      o = vec4(vec3(0.020, 0.024, 0.024) + uRimC*vLit*(toward*(0.22 + 1.6*near) + top*0.14 + near*0.12), 1.0);
+      vec2 uv = vec2((vPose + vQ.x)/17.0, vQ.y + lift*smoothstep(0.72, 0.86, vQ.x));
+      if (texture(uTex, uv).a < 0.5) discard;
+      // a solid dark shape. What they carry lights only the edge nearest to it; one other light may graze one side
+      vec2 lamp = vPose > 15.5 ? vec2(0.74, 0.72) : vPose > 4.5 && vPose < 5.5 ? vec2(0.5, 0.5) : vec2(0.887, 0.46), here = vec2(vQ.x*0.5, 1.0 - vQ.y), to = lamp*vec2(0.5, 1.0) - here;
+      float far = length(to), own = 0.0, side = 1.0; to /= max(far, 1e-3);
+      for (int i = 1; i <= 4; i++) {                             // how thin the shape is toward each light: a soft edge, not a line
+        float r = 0.010*float(i);
+        own += 0.25*(1.0 - textureLod(uTex, uv + vec2(to.x*r*2.0/17.0, -to.y*r), 1.5).a);
+        side *= 1.0 - textureLod(uTex, uv + vec2(uSide.x*r*2.4/17.0, -uSide.y*r*1.2), 1.0 + float(i)*0.7).a;   // open all the way out: the true outer edge
+      }
+      float near = vPose > 3.5 && vPose < 4.5 ? 0.0 : exp(-far*far*22.0);
+      o = vec4(vec3(0.008, 0.009, 0.010) + uRimC*vLit*near*(own*1.1 + 0.05) + uSideC*side*(0.45 + 0.55*(1.0 - vQ.y)), 1.0);
     }`);
   const figureMesh = W.mesh(figureProg, [['aP', 3], ['aH', 1], ['aPose', 1], ['aLit', 1], ['aW', 1]], { divisor: 1 });
-  function people(cam, data, life = [0, 0, 0]) {   // sway, lantern lift, time
+  /** data: [x, y, z, tall, pose, own light, width]...; life: sway, lantern lift, time; side, light: where another light grazes them from */
+  function people(cam, data, { life = [0, 0, 0], side = [0, 0], light = [0, 0, 0], rim = [1.0, 0.72, 0.42] } = {}) {
     solidState();
     figureMesh.update(data);
-    figureProg.use({ uView: cam.view, uProj: cam.proj, uLife: life, uTex: figures, uRimC: [0.93, 0.92, 0.86] });
+    figureProg.use({ uView: cam.view, uProj: cam.proj, uLife: life, uTex: figures, uRimC: rim, uUp: cam.flip ? -1 : 1, uSide: side, uSideC: light });
     figureMesh.instanced();
   }
 
-  return { rain, surface, tunnel, glows, lines, glyphs, idOf, box, drum, solids, eye, people };
+  /* ---------- the phone: a slab of glass and dark metal, two units tall, its screen painted once ---------- */
+  const PHONE = { w: 0.482, h: 1, d: 0.030, r: 0.125, glass: [0.452, 0.968, 0.098] };   // half sizes; the lit part and its corner
+  const SCREEN = [768, 1645];
+  function paintScreen(name) {
+    const say = window.WORLD_WORDS.phone, [w, h] = SCREEN, c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d'), SANS = '"Public Sans", "Segoe UI", sans-serif', SERIF = 'Gloock, Georgia, serif', WARM = '#ffd9a0', BONE = '#ece8dd', ASH = '#a9a498';
+    const round = (x, y, bw, bh, r) => { g.beginPath(); g.roundRect(x, y, bw, bh, r); };
+    const put = (text, x, y, size, { font = SANS, weight = 500, colour = BONE, align = 'left', wide = 1e9, lead = 1.25, space = 0 } = {}) => {
+      g.font = `${weight} ${size}px ${font}`; g.fillStyle = colour; g.textAlign = align; g.textBaseline = 'alphabetic'; g.letterSpacing = space + 'px';
+      const rows = [''];
+      for (const word of text.split(' ')) { const next = (rows[rows.length - 1] + ' ' + word).trim(); if (g.measureText(next).width > wide && rows[rows.length - 1]) rows.push(word); else rows[rows.length - 1] = next; }
+      rows.forEach((row, i) => g.fillText(row, x, y + i*size*lead));
+      g.letterSpacing = '0px';
+      return y + (rows.length - 1)*size*lead;
+    };
+    const mark = colour => put(say.mark, w/2, h - 52, 38, { weight: 600, align: 'center', colour, space: 1 });
+    // a tick, a question or a cross, drawn, so no font can lose it
+    const sign = (kind, x, y, r, colour) => {
+      g.strokeStyle = colour; g.lineWidth = r*0.24; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+      if (kind === 'tick') { g.moveTo(x - r*0.55, y + r*0.05); g.lineTo(x - r*0.12, y + r*0.48); g.lineTo(x + r*0.6, y - r*0.42); }
+      if (kind === 'cross') { g.moveTo(x - r*0.45, y - r*0.45); g.lineTo(x + r*0.45, y + r*0.45); g.moveTo(x + r*0.45, y - r*0.45); g.lineTo(x - r*0.45, y + r*0.45); }
+      if (kind === 'wait') g.arc(x, y, r*0.5, -1.4, 3.0);
+      g.stroke();
+      if (kind === 'ask') put('?', x, y + r*0.58, r*1.6, { align: 'center', weight: 700, colour });
+    };
+    const checks = (y, kinds, step = 122) => say.checks.forEach((text, i) => {
+      const kind = kinds[i], colour = kind === 'cross' ? '#ff6a5c' : kind === 'ask' ? '#ffc46b' : kind === 'tick' ? '#9fe3bd' : ASH;
+      g.fillStyle = 'rgba(255,255,255,0.055)'; round(48, y + i*step, w - 96, step - 18, 26); g.fill();
+      sign(kind, 104, y + i*step + (step - 18)/2, 26, colour);
+      put(text, 158, y + i*step + (step - 18)/2 + 14, 41, { colour: kind === 'wait' ? BONE : '#f4f0e6' });
+    });
+    const head = ground => {
+      g.fillStyle = ground; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, w, 196);
+      g.fillStyle = WARM; g.beginPath(); g.arc(98, 126, 38, 0, 7); g.fill();
+      g.fillStyle = '#17120a'; g.fillRect(84, 106, 9, 40); g.fillRect(103, 106, 9, 40);          // two bars: pause
+      put(say.ask.name, 160, 143, 50, { weight: 700, space: 3 });
+    };
+    if (name === 'reel') {                                     // drawn over the talking face as light, so black is clear
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      const icon = (y, draw) => { g.save(); g.translate(w - 74, y); g.strokeStyle = g.fillStyle = '#e8e6e0'; g.lineWidth = 7; g.lineJoin = g.lineCap = 'round'; g.beginPath(); draw(); g.stroke(); g.restore(); };
+      icon(880, () => { g.moveTo(0, 28); g.bezierCurveTo(-46, -4, -26, -40, 0, -16); g.bezierCurveTo(26, -40, 46, -4, 0, 28); });
+      icon(1010, () => { g.roundRect(-30, -26, 60, 44, 14); g.moveTo(-12, 18); g.lineTo(-18, 34); g.lineTo(4, 18); });
+      icon(1140, () => { g.moveTo(-30, 22); g.quadraticCurveTo(-22, -12, 12, -12); g.moveTo(-6, -32); g.lineTo(28, -10); g.lineTo(-6, 12); });
+      put(say.reel.by, 48, h - 300, 33, { colour: '#c9c5ba' });
+      put(say.reel.caption, 48, h - 236, 58, { weight: 700, colour: '#ffffff', wide: w - 210, lead: 1.12 });
+      g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(48, h - 110, w - 96, 6);
+      g.fillStyle = '#fff'; g.fillRect(48, h - 110, (w - 96)*0.62, 6); g.beginPath(); g.arc(48 + (w - 96)*0.62, h - 107, 11, 0, 7); g.fill();
+      mark('#ffffff');
+    }
+    if (name === 'ask') {
+      head('#0c0e11');
+      g.fillStyle = '#20262c'; round(150, 236, w - 198, 520, 34); g.fill();                       // the reel she forwards
+      const grad = g.createLinearGradient(0, 260, 0, 620); grad.addColorStop(0, '#39424a'); grad.addColorStop(1, '#12161a');
+      g.fillStyle = grad; round(174, 260, w - 246, 366, 22); g.fill();
+      g.fillStyle = '#0b0d10'; g.beginPath(); g.ellipse(459, 430, 74, 98, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(459, 640, 168, 122, 0, 3.1416, 0); g.fill();   // no one: only a shape
+      g.fillStyle = '#ffffffd9'; g.beginPath(); g.moveTo(436, 404); g.lineTo(436, 470); g.lineTo(492, 437); g.fill();
+      put(say.ask.caption, 182, 686, 37, { weight: 600 });
+      put(say.ask.from, 182, 732, 28, { colour: ASH });
+      g.fillStyle = '#20262c'; round(300, 790, w - 348, 96, 34); g.fill();
+      put(say.ask.ask, 334, 852, 40, {});
+      checks(960, ['wait', 'wait', 'wait'], 142);
+      mark('#ffffff');
+    }
+    const answer = (ground, colour, [word, why], kinds, size) => {
+      head(ground[0]);
+      const grad = g.createRadialGradient(w/2, 620, 40, w/2, 620, 900); grad.addColorStop(0, ground[1]); grad.addColorStop(1, ground[0]);
+      g.fillStyle = grad; g.fillRect(0, 196, w, h - 196);
+      const base = put(word, w/2, word.includes(' ') ? 560 : 640, size, { font: SERIF, weight: 400, colour, align: 'center', wide: w - 60, lead: 1.0 });
+      put(why, w/2, base + 108, 48, { align: 'center', colour: '#fff6ea', wide: w - 130, lead: 1.28 });
+      checks(1090, kinds, 128);
+      mark('#ffffff');
+    };
+    if (name === 'verified') answer(['#06110c', '#123a28'], '#d9ffe9', say.verified, ['tick', 'tick', 'tick'], 172);
+    if (name === 'unverified') answer(['#120d04', '#4a3208'], '#ffdca0', say.unverified, ['tick', 'ask', 'tick'], 196);
+    if (name === 'danger') answer(['#2a0304', '#c4140f'], '#fff1ea', say.danger, ['ask', 'ask', 'cross'], 190);
+    if (name === 'stop') {
+      const grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, '#ffd4a4'); grad.addColorStop(1, '#f5ad6c');
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+      put(say.stop.word, w/2, 660, 268, { weight: 900, colour: '#0d0601', align: 'center', space: -4 });
+      put(say.stop.why, w/2, 800, 58, { weight: 700, colour: '#120901', align: 'center', wide: w - 120, lead: 1.25 });
+      g.fillStyle = '#140a02'; round(60, 1160, w - 120, 150, 75); g.fill();
+      put(say.stop.call, w/2, 1256, 60, { weight: 700, colour: '#ffd08a', align: 'center' });
+      g.strokeStyle = '#140a02'; g.lineWidth = 5; round(60, 1344, w - 120, 130, 65); g.stroke();
+      put(say.stop.pay, w/2, 1426, 48, { weight: 600, colour: '#140a02', align: 'center' });
+      mark('#1d1004');
+    }
+    const t = W.texture(w, h, { data: new Uint8Array(g.getImageData(0, 0, w, h).data.buffer), mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    return t;
+  }
+  const painted = new Map(['reel', 'ask', 'verified', 'unverified', 'danger', 'stop'].map(name => [name, paintScreen(name)]));
+
+  const phoneProg = W.program(`
+    uniform mat4 uVP, uModel; uniform vec4 uBulge, uBump; uniform float uLift;
+    in vec3 aPos, aNor; in vec2 aPart; out vec3 vL, vN, vW; out vec2 vPart;
+    void main() {
+      vec3 p = aPos, n = aNor;
+      if (aPart.x < 0.5) {                                     // the glass gives way where something leans on it
+        vec2 d = (p.xy - uBulge.xy)/uBump.xy, rim = abs(p.xy)/vec2(${PHONE.w}, 1.0);
+        float hold = (1.0 - smoothstep(0.86, 1.0, rim.x))*(1.0 - smoothstep(0.93, 1.0, rim.y)), g = exp(-dot(d, d))*hold;
+        p.z += uBulge.z*g + uLift;
+        n = normalize(vec3(2.0*d/uBump.xy*g*uBulge.z, 1.0));
+      }
+      vL = p; vPart = aPart; vec4 w = uModel*vec4(p, 1.0); vW = w.xyz; vN = mat3(uModel)*n; gl_Position = uVP*w;
+    }`, `${W.HASH}${W.LAMPS}
+    uniform sampler2D uA, uB; uniform vec3 uCam, uKey, uTint; uniform vec3 uBack; uniform float uSwap, uOn, uReveal, uMode, uTime, uNoise, uGlassy, uDim, uFogTop; uniform vec4 uCrack;
+    in vec3 vL, vN, vW; in vec2 vPart; out vec4 o;
+    vec3 room(vec3 r) {                                        // what the glass sees: one long cold window, and the dark
+      float a = r.x*0.62 + r.y*0.78;
+      return vec3(0.55, 0.72, 0.80)*(smoothstep(0.30, 0.42, a)*smoothstep(0.66, 0.54, a) + 0.45*smoothstep(0.72, 0.76, a)*smoothstep(0.84, 0.80, a))*smoothstep(-0.2, 0.5, r.z) + vec3(0.010, 0.013, 0.015);
+    }
+    void main() {
+      vec3 n = normalize(vN), v = normalize(uCam - vW), r = reflect(-v, n);
+      float facing = clamp(dot(n, v), 0.0, 1.0), fres = 0.035 + 0.965*pow(1.0 - facing, 5.0);
+      vec3 hv = normalize(uKey + v);
+      if (vPart.x > 0.5) {                                     // the frame: dark metal, brushed along its length, and a plain back
+        float brush = 0.75 + 0.5*h11(floor(vL.y*420.0)*1.3);
+        vec3 col = vec3(0.10, 0.115, 0.125)*(0.10 + 0.8*max(dot(n, uKey), 0.0))*brush + vec3(0.75, 0.86, 0.92)*pow(max(dot(n, hv), 0.0), 26.0)*0.9*brush + room(r)*0.55;
+        col += lampLight(vW, n, 0.1)*(0.22 + 0.5*brush*pow(max(dot(n, v), 0.0), 2.0)) + uTint*uOn*0.05*smoothstep(-0.02, 0.03, vL.z);
+        o = vec4(uMode > 0.5 ? vec3(0.0) : col*uDim, uMode > 0.5 ? 0.0 : 0.3);
+        return;
+      }
+      vec2 half_ = vec2(${PHONE.glass[0].toFixed(3)}, ${PHONE.glass[1].toFixed(3)}), q = abs(vL.xy) - half_ + ${PHONE.glass[2].toFixed(3)};
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${PHONE.glass[2].toFixed(3)}, px = fwidth(d);
+      float lit = 1.0 - smoothstep(-px, px*0.5, d);
+      vec2 uv = vL.xy/half_*0.5 + 0.5; uv.y = 1.0 - uv.y;
+      float tear = uNoise*(h11(floor(uv.y*46.0) + floor(uTime*17.0)*3.1) - 0.5);
+      uv.x += tear*0.16*step(0.30, abs(tear));
+      float cover = smoothstep(uSwap*1.3 - 0.02, uSwap*1.3 - 0.28, uv.y + 0.0);            // a new screen comes down the glass
+      vec3 a = texture(uA, uv, -0.6).rgb, b = texture(uB, uv, -0.6).rgb, s = mix(a, b, uSwap > 0.0 ? cover : 0.0);
+      s = pow(s, vec3(1.45));                                                              // to the light the scene works in
+      s = mix(texture(uA, vec2(0.02, 0.97)).rgb*0.3, s, 1.0 - smoothstep(uReveal, uReveal + 0.004, uv.y));
+      if (uMode < 0.5 && uBack.g > 0.0) {                                                                   // the lit wall behind whoever is talking, and his dark shoulders
+        vec2 sh = (vL.xy - vec2(0.0, -0.86))/vec2(0.47, 0.42);
+        s += uBack*(uCrack.w > 0.0 ? 0.62 : 0.10 + 0.90*exp(-dot(vL.xy - vec2(0.0, 0.22), vL.xy - vec2(0.0, 0.22))*2.6))*(uCrack.w > 0.0 ? 1.0 : 0.10 + 0.90*smoothstep(0.96, 1.06, length(sh)));
+      }
+      s += vec3(1.0, 0.85, 0.6)*exp(-pow((uv.y - uSwap*1.3 + 0.14)*16.0, 2.0))*step(0.001, uSwap)*step(uSwap, 0.999)*0.5;
+      float snow = h21(floor(vL.xy*190.0) + floor(uTime*21.0)*7.0);
+      s = mix(s, vec3(0.55, 0.62, 0.60)*snow*snow, uNoise*0.75);
+      s *= (1.0 - 0.16*smoothstep(-0.16, 0.0, d));
+      vec3 col = vec3(0.0);
+      if (uMode < 0.5) col = s*uOn*lit + vec3(0.004);
+      else col = s*uOn*lit;
+      // the black eye of its camera
+      float eye = length(vL.xy - vec2(0.0, 0.905)) - 0.017;
+      if (uMode < 0.5) col = mix(vec3(0.012), col, smoothstep(0.0, px, eye));
+      vec3 shine = room(r)*(fres*1.1 + 0.020) + vec3(0.8, 0.9, 1.0)*pow(max(dot(n, hv), 0.0), 220.0)*0.5;
+      vec3 warm = lampLight(vW, n, 0.0);
+      col += (shine + warm*0.03)*uGlassy;
+      if (uMode < 0.5) col += vec3(0.55, 0.65, 0.70)*0.10*smoothstep(0.012, 0.0, abs(d - 0.012));    // the hairline where glass meets metal
+      if (uCrack.w > 0.0) {                                    // broken from one point: long splits, and rings between them
+        vec2 e = vL.xy - uCrack.xy; float l = length(e), zig = 0.55*abs(fract(l*3.1) - 0.5) + 0.30*abs(fract(l*8.3 + 0.3) - 0.5), an = atan(e.y, e.x)*2.6 + zig, id = floor(an), f = fract(an);
+        float reach = uCrack.z*(0.5 + 0.9*h11(id*3.7 + 1.0));
+        float line = smoothstep(0.009/max(l, 0.05), 0.0, min(f, 1.0 - f)*0.38)*step(l, reach);
+        float ring = smoothstep(0.006, 0.0, abs(l + 0.10*zig - reach*(0.45 + 0.25*h11(id + 9.0))))*step(l, reach);
+        col += vec3(0.62, 0.78, 0.80)*max(line, ring*0.6)*uCrack.w*(0.25 + 0.75*h11(id*7.0 + floor(l*14.0)));
+      }
+      o = vec4(col*uDim*(1.0 - uFogTop*smoothstep(0.50, 1.0, vL.y)), uMode > 0.5 ? 0.0 : 0.3);
+    }`);
+  const phoneMesh = (() => {
+    const out = [], { w, h, d, r } = PHONE, e = 0.014, NX = 56, NY = 116;
+    const halfAt = (y, hw, hh, rad) => { const over = Math.abs(y) - (hh - rad); return over <= 0 ? hw : hw - rad + Math.sqrt(Math.max(0, rad*rad - over*over)); };
+    const flat = (z, nz, part, nx, ny) => {
+      const rowY = j => { const t = j/ny*2 - 1; return (h - e)*Math.sign(t)*(1 - Math.pow(1 - Math.abs(t), 1.35)); };      // rows crowd to the round corners
+      const at = (i, j) => { const y = rowY(j); return [(i/nx*2 - 1)*halfAt(y, w - e, h - e, r - e), y, z, 0, 0, nz, part, 0]; };
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out.push(...at(i, j), ...at(i + 1, j), ...at(i, j + 1), ...at(i, j + 1), ...at(i + 1, j), ...at(i + 1, j + 1));
+    };
+    flat(d, 1, 0, NX, NY);
+    flat(-d, -1, 2, 4, 40);
+    const ring = [];                                           // the outline, then a rounded edge swept round it
+    for (const [sx, sy, a0] of [[1, 1, 0], [-1, 1, Math.PI/2], [-1, -1, Math.PI], [1, -1, 1.5*Math.PI]])
+      for (let k = 0; k <= 12; k++) { const a = a0 + k/12*Math.PI/2; ring.push([sx*(w - r), sy*(h - r), Math.cos(a), Math.sin(a)]); }
+    const across = Array.from({ length: 9 }, (_, k) => { const a = (k/8 - 0.5)*Math.PI; return [e*Math.cos(a) + r - e, Math.sin(a)*d, Math.cos(a)*0.9, Math.sin(a)]; });
+    const point = (i, k) => { const [cx, cy, nx, ny] = ring[i % ring.length], [rad, z, no, nz] = across[k]; return [cx + nx*rad, cy + ny*rad, z, nx*no, ny*no, nz, 1, 0]; };
+    for (let i = 0; i < ring.length; i++) for (let k = 0; k < 8; k++) out.push(...point(i, k), ...point(i + 1, k), ...point(i, k + 1), ...point(i, k + 1), ...point(i + 1, k), ...point(i + 1, k + 1));
+    return W.mesh(phoneProg, [['aPos', 3], ['aNor', 3], ['aPart', 2]], { data: out });
+  })();
+  /** mode 'body' draws it whole, 'glass' lays only its reflections and lit marks over what is behind the glass, 'depth' only blocks */
+  function phone(cam, o) {
+    const mode = o.mode || 'body';
+    solidState();
+    if (mode === 'glass') { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1); }
+    if (mode === 'depth') gl.colorMask(false, false, false, false);
+    phoneProg.use({ uVP: cam.vp, uModel: o.model, uCam: cam.eye, uKey: o.key, uA: painted.get(o.screen), uB: painted.get(o.next || o.screen), uSwap: o.swap ?? 0, uOn: o.on ?? 1, uReveal: o.reveal ?? 2,
+      uMode: mode === 'glass' ? 1 : 0, uTime: o.time || 0, uNoise: o.noise || 0, uGlassy: o.glassy ?? 1, uDim: o.dim ?? 1, uFogTop: o.fog || 0, uTint: o.tint || [1, 1, 1], uBack: o.back || [0, 0, 0], uCrack: o.crack || [0, 0, 0, 0],
+      uBulge: o.bulge || [0, 0, 0, 0], uBump: o.bump || [0.3, 0.3, 0, 0], uLift: o.lift || 0 });
+    phoneMesh.draw();
+    gl.colorMask(true, true, true, true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true);
+  }
+  return { boxes, keepBoxes, sky, mirror, ground, wire, trees, phone, rain, glows, lines, glyphs, idOf, people };
 };

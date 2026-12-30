@@ -3,5 +3,16 @@
 window.WORLD_WORDS = {
   loop: 'I am a disgrace to my profession. ',             // cases.1, the reported line, winding down the throat
   record: ['what failed', 'how it was stopped', 'what changed'], // solution.3, cut into the stones
+  // the phone: our own mock-up, no real app, bank, logo or person
+  phone: {
+    mark: 'Illustration',
+    reel: { caption: 'Guaranteed AI trading app', by: 'A forwarded reel' },
+    ask: { name: 'RUKO', from: 'Forwarded reel', caption: 'Guaranteed AI trading app', ask: 'Who is behind this?' },
+    checks: ['On SEBI’s public list', 'Account matches', 'Official’s own channel'],
+    verified: ['Verified', 'Firm, account and channel match official records.'],
+    unverified: ['Not verified', 'RUKO cannot confirm the account.'],
+    danger: ['Danger', 'Not on the official’s own channel'],
+    stop: { word: 'STOP', why: 'RUKO could not confirm who gets this money.', call: 'Call 1930', pay: 'Pay anyway' },
+  },
   fragments: ['review', 'access', 'task', 'limit', 'refused', 'outbound', 'monitor', 'halt'],
 };

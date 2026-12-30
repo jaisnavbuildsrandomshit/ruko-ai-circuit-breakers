@@ -3,14 +3,14 @@
 'use strict';
 window.createWorld = function (canvas) {
   const W = window.WorldGL(canvas), { gl, M } = W;
-  const Thing = window.WorldThing(W), Sets = window.WorldSets(W, Thing), STEPS = window.WorldSteps(W, Thing, Sets);
+  const Sets = window.WorldSets(W), STEPS = window.WorldSteps(W, Sets);
   const table = window.WORLD_TABLE;
   const index = id => Math.max(0, table.findIndex(r => r.id === id));
   const cueAt = (i, name) => table[i].cues.find(c => c[1] === name)?.[0];
-  const RUKO = index('ruko.1'), FREEZE = cueAt(RUKO, 'freeze');
+  const RUKO = index('ruko.1'), FREEZE = cueAt(RUKO, 'freeze'), WAKE = window.WORLD_WAKE;
 
   let scene = null, held = null, w = 0, h = 0;
-  let at = 0, t = 0, clock = 0, auto = 1, ceiling = 1, fixedScale = false, slow = 0, fast = 0;
+  let at = 0, t = 0, clock = 0, entered = 0, live = 0, auto = 1, ceiling = 1, fixedScale = false, slow = 0, fast = 0;
   // the rain-wipe between beats: `held` keeps the last picture actually drawn, so any beat can follow any other
   let wipe = 0, wiped = 0, wipeKind = 0, fresh = false, kept = false, drain = 0, heldDrain = 0, seen = { names: new Map(), vp: null, css: [1, 1] };
 
@@ -23,28 +23,44 @@ window.createWorld = function (canvas) {
   }
 
   /** draw step i at time `when` (world clock `T`) into a target; returns what the step asked for */
-  function stage(target, i, when, T) {
+  function stage(target, i, when, T, L) {
     target.bind();
     gl.depthMask(true);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const row = table[i], stopped = row.stopped;
+    W.lamps.uLamp.fill(0); W.lamps.uLampC.fill(0);
+    let lamps = 0;
     const S = {
-      t: when, T, names: new Map(), post: { drain: 0, black: 0, glow: 1, vig: 0.55 }, cam: null,
+      /** T: the clock of the rain and the code, which stands still after रुको. L: the clock of what stays alive (lamps, the drifting camera) */
+      t: when, T, L, stopped, names: new Map(), post: { drain: stopped ? 1 : 0, black: 0, glow: 1, vig: 0.55 }, cam: null,
       /** eye, look-at, vertical field of view at 16:9; lens shift in half-screens keeps verticals straight */
-      camera(eye, look, fov = 40, { shx = 0, shy = 0, roll = 0 } = {}) {
+      camera(eye, look, fov = 40, { shx = 0, shy = 0, roll = 0, drift = 1 } = {}) {
         const aspect = target.w/target.h;
+        if (stopped && drift) {                          // walking inside a photograph: slow, no tremor, about the point we look at
+          const far = Math.hypot(eye[0] - look[0], eye[1] - look[1], eye[2] - look[2])*drift;
+          eye = [eye[0] + far*0.034*Math.sin(L*0.21), eye[1] + far*0.012*Math.sin(L*0.16), eye[2]];
+        }
         const f = aspect < 16/9 ? 2*Math.atan(Math.tan(fov*Math.PI/360)*(16/9)/aspect)*180/Math.PI : fov;
         const view = M.look(eye, look, roll), proj = M.persp(f, aspect, shx, shy);
         this.cam = { view, proj, vp: M.mul(proj, view), eye, res: [target.w, target.h], quality: auto };
       },
       bind() { target.bind(); },
       name(n, p) { this.names.set(n, p); },
+      /** a light in the scene, at most three: set them before drawing what they fall on */
+      lamp(p, reach, colour, k = 1) { if (lamps < 3 && k > 0) { W.lamps.uLamp.set([...p, reach], lamps*4); W.lamps.uLampC.set(colour.map(v => v*k), lamps*3); lamps++; } },
     };
     STEPS[table[i].id].draw(when, S);
     return S;
   }
+  // ruko.2: time runs backwards, slowing into perfect stillness. impact.2: it stands, then slams back faster than it left
+  const rewound = t => { const x = Math.max(0, Math.min(1, (t - 0.35)/1.9)); return 3.6*(1 - Math.pow(1 - x, 2.6)); };
+  const woken = t => { const s = Math.max(0, t - WAKE); return s + 2.6*(1 - Math.exp(-s*2.4)); };
   const worldTime = (i, when) => {                       // the clock the rain and the code run on
-    if (table[i].id === 'ruko.2') return RUKO*10 + FREEZE;
+    const id = table[i].id;
+    if (id === 'ruko.2') return RUKO*10 + FREEZE - rewound(when);
+    if (table[i].stopped) return RUKO*10 + FREEZE - rewound(9);
+    if (id === 'impact.2') return i*10 + woken(when);
     return i*10 + (i === RUKO ? Math.min(when, FREEZE) : when);
   };
 
@@ -55,7 +71,9 @@ window.createWorld = function (canvas) {
       const to = index(id), natural = to === at + 1;
       if (fresh) { [scene, held] = [held, scene]; heldDrain = drain; kept = true; fresh = false; }
       wipe = !kept ? 0 : instant ? 0.5 : STEPS[id].wipe || (natural || to === at ? 0 : 0.8);
-      wipeKind = instant ? 1 : 0;
+      // inside the stopped world nothing falls, so pictures only dissolve; the green comes back when the power does
+      wipeKind = instant || (table[to].stopped && table[at].stopped) || id === 'impact.2' || id === 'ruko.2' ? 1 : 0;
+      entered = clock;
       wiped = 0; slow = 0;
       at = to; t = instant ? table[to].settle : 0;
     },
@@ -66,8 +84,8 @@ window.createWorld = function (canvas) {
       if (canvas.width !== fullW || canvas.height !== fullH) { canvas.width = fullW; canvas.height = fullH; }
       const row = table[at], end = row.settle;
       if (frozenAt == null && !fixedScale) {
-        // drop resolution when frames stay slow; come back slowly
-        if (dt > 0.0195) { slow++; fast = 0; } else if (dt > 0) { fast++; slow = Math.max(0, slow - 1); }
+        // drop resolution when frames stay slow (the slower, the sooner); come back slowly
+        if (dt > 0.0195) { slow += Math.min(5, dt/0.02); fast = 0; } else if (dt > 0) { fast++; slow = Math.max(0, slow - 1); }
         if (slow > 45) { auto = Math.max(0.55, auto - 0.12); slow = 0; }
         if (fast > 240) { auto = Math.min(1, auto + 0.10); fast = 0; }
       }
@@ -75,18 +93,21 @@ window.createWorld = function (canvas) {
       if (frozenAt != null) t = frozenAt; else if (!pause) t += dt*rate;
       const when = reduced ? Math.max(t, end) : t;       // reduced motion: the end state, faded in
       if (frozenAt != null) clock = worldTime(at, when);
-      else if (!(row.id === 'ruko.2' || (at === RUKO && t >= FREEZE) || reduced)) clock += dt;
+      else if (row.id === 'ruko.2') clock = entered - rewound(when);
+      else if (row.id === 'impact.2') clock = entered + woken(when);
+      else if (!(row.stopped || (at === RUKO && t >= FREEZE) || reduced)) clock += dt;
+      live = frozenAt != null ? when : live + dt;
       wiped = frozenAt ?? wiped + dt;
 
       const length = reduced ? 0.8 : wipe;
       const mix = length && kept ? Math.min(1, wiped/length) : 1;
-      const S = stage(scene, at, when, clock);
+      const S = stage(scene, at, when, clock, row.stopped ? t : live);
       fresh = true;
       drain = S.post.drain;
       seen = { names: S.names, vp: S.cam?.vp, css: [cw, ch] };
-      // at the freeze the word lies over its mouth; a full dark there would erase the face
-      const holes = row.id === 'ruko.1' ? darks.map(d => ({ ...d, a: (d.a ?? 1)*0.7 })) : darks;   // the word lies across its mouth
-      W.post(scene, { res: density, time: clock, width: fullW, height: fullH, ...S.post, black: S.post.black, darks: holes,
+      // रुको hangs in the gap of the wire: a dark there would eat the ends it joins
+      const holes = row.id === 'ruko.1' ? [] : darks;
+      W.post(scene, { res: density, time: clock, width: fullW, height: fullH, ...S.post, black: S.post.black, darks: holes, soft: S.post.soft,
         mix, old: mix < 1 ? held.tex[0] : null, oldDrain: heldDrain, wipe: !(wipeKind || reduced) });
     },
     cues: id => table[index(id)].cues.map(([time, name]) => ({ at: time, name })),
