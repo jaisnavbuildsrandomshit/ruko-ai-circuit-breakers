@@ -211,8 +211,8 @@
     x += dx*u;
     y += dy*u;
     const w = node.offsetWidth, h = node.offsetHeight;
-    const inside = (value, most) => Math.max(12, Math.min(most - 12, value));
-    const left = inside(opt.align === 'left' ? x : opt.align === 'right' ? x - w : x - w/2, width - w);
+    const inside = (value, most, gap = 12) => Math.max(gap, Math.min(most - gap, value));
+    const left = inside(opt.align === 'left' ? x : opt.align === 'right' ? x - w : x - w/2, width - w, width*0.02);
     let top = inside(y - h/2, (line.kind === 'tag' ? height*0.955 : height) - h); // labels keep off the footer
     // a label never lies across a block of running text: it steps below it, or above if it came from there
     const blocks = new Map();

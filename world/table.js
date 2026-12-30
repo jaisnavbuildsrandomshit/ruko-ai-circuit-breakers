@@ -2,6 +2,7 @@
 // quiet: [x, y, w, h] as fractions of the frame, where words may stand at the end state.
 // cues: [seconds after goto, name]. tension: [seconds, 0..1] keyframes for the drone.
 window.WORLD_CHANGELOG = [
+  'v7 (deck V4): names by their own chains, gates and breakers; gap.2 names inside the trench; the estimate crowd a little further off; impact.2 wipes in (it now opens a slide).',
   'v6 (graphics ruling): one cold key from the upper left, living eyes, teeth, one hand rig; new pictures for the deepfake, the trench, four holes, publish, seals, ten people, chains, gates, breakers, the crowd, rollout and the ending; steps play in any order.',
   'v5 (deck V3): any beat can follow any other (the last picture rains away); footer kept dark; Meera opens slide 2, half in shadow; gap.2 flat and to scale; words beside every gap, gate and lever.',
   'v1 (first publish): table, stub createWorld, script tags, rules. Pictures not built yet.',
@@ -30,7 +31,7 @@ window.WORLD_TABLE = (() => {
     row('gap.1', 6, [0.34, 0.42, 0.32, 0.17], [[0.2, 'tear'], [0.8, 'count'], [1.4, 'rupees'], [2.4, 'edge'], [3.0, 'fall'], [3.2, 'countEnd']], [[0, 0.45], [3, 0.9], [6, 0.7]], [],
       'Number counts from "count" to "countEnd", centred; qualifier under it.'),
     row('gap.2', 4, TOP, [[0.1, 'stop'], [0.3, 'bar'], [1.6, 'sliver']], [[0, 0.5], [1.6, 0.2], [4, 0.3]], ['long', 'short'],
-      'Flat on: two bars to the same scale (206 / 56,087). Labels at project("long") above and project("short") beside the sliver.'),
+      'Flat on: two bars to the same scale (206 / 56,087). Labels at project("long") and project("short") inside the trench, the second beside the sliver.'),
     row('gap.3', 4, [0.10, 0.03, 0.80, 0.21], [[0.2, 'tear'], [1.0, 'finger'], [2.8, 'rest']], [[0, 0.35], [2.8, 0.6], [4, 0.45]], ['hole', 'hole1'], 'Gap 1 of the report, words beside its finger.'),
     row('gap.4', 4, [0.10, 0.03, 0.80, 0.21], [[0.2, 'tear'], [1.0, 'finger'], [2.8, 'rest']], [[0, 0.4], [2.8, 0.65], [4, 0.5]], ['hole', 'hole1', 'hole2'], 'Gap 2.'),
     row('gap.5', 4, [0.10, 0.03, 0.80, 0.21], [[0.2, 'tear'], [1.0, 'finger'], [2.8, 'rest']], [[0, 0.45], [2.8, 0.7], [4, 0.55]], ['hole', 'hole1', 'hole2', 'hole3'], 'Gap 3.'),
@@ -45,16 +46,16 @@ window.WORLD_TABLE = (() => {
       'Three rule lines on "rule1..3", left; seal1 pins the mouth, seal2 an eye, seal3 the hand.'),
     row('resources.1', 6, TOP, [[0.2, 'walk'], [4.0, 'line'], [4.6, 'lamps']], [[0, 0.3], [6, 0.35]], [], 'Words top; ten figures stand along the bottom.'),
     row('stakeholders.1', 6, [0.30, 0.02, 0.40, 0.14], [[1.0, 'lock1'], [1.7, 'lock2'], [2.4, 'lock3'], [3.1, 'lock4'], [3.8, 'lock5'], [4.5, 'lock6']], [[0, 0.65], [4.6, 0.25], [6, 0.15]], ['holder1', 'holder2', 'holder3', 'holder4', 'holder5', 'holder6'],
-      'Each holder name at project("holderN") on "lockN". 1-3 sit on the left edge (align left), 4-6 on the right (align right). Order: SEBI, NISM, exchanges and brokers, RBI and NPCI, I4C and police, CERT-In.'),
+      'Each holder name just above the outer end of its own chain, at project("holderN") on "lockN". 1-3 sit on the left edge (align left), 4-6 on the right (align right). Order: SEBI, NISM, exchanges and brokers, RBI and NPCI, I4C and police, CERT-In.'),
     row('regulation.1', 4, TOP, [[0.5, 'gate1'], [1.3, 'gate2']], [[0, 0.2], [4, 0.25]], ['reg1', 'reg2', 'foot1', 'foot2'], 'Binding: labels at project("reg1"/"reg2").'),
     row('regulation.2', 4, TOP, [[0.5, 'ghost'], [1.7, 'lit']], [[0, 0.25], [4, 0.3]], ['reg3', 'reg4', 'foot3', 'foot4'], 'Draft at "reg3", live at "reg4".'),
     row('regulation.3', 6.2, TOP, [[0.6, 'open'], [2.4, 'stir'], [4.4, 'wide']], [[0, 0.3], [2.4, 0.65], [5, 0.55], [6.2, 0.35]], ['reg1', 'reg2', 'reg3', 'reg4', 'reg5', 'foot1', 'foot2', 'foot3', 'foot4', 'foot5'], 'Missing, then every gate with its words.'),
-    row('policy.1', 7, [0.03, 0.14, 0.34, 0.72], [[0.9, 'slam1'], [1.9, 'slam2'], [2.9, 'slam3'], [3.9, 'slam4'], [4.9, 'slam5']], [[0, 0.6], [5, 0.3], [7, 0.12]], ['lever1', 'lever2', 'lever3', 'lever4', 'lever5', 'base1', 'base2', 'base3', 'base4', 'base5'], 'One ask per slam, beneath its lever.'),
+    row('policy.1', 7, [0.03, 0.14, 0.34, 0.72], [[0.9, 'slam1'], [1.9, 'slam2'], [2.9, 'slam3'], [3.9, 'slam4'], [4.9, 'slam5']], [[0, 0.6], [5, 0.3], [7, 0.12]], ['lever1', 'lever2', 'lever3', 'lever4', 'lever5', 'base1', 'base2', 'base3', 'base4', 'base5'], 'One ask per slam: above its breaker while the camera is close, beneath it once we have stepped back.'),
     row('estimate.1', 7.5, [0.08, 0.03, 0.84, 0.36], [[1.0, 'g1'], [3.4, 'g2'], [5.4, 'g3']], [[0, 0.2], [3, 0.4], [7, 0.55]], ['g20', 'g40', 'g70'],
       'A hundred, backs to us; 11, 22, 39 turn round and light lamps. Labels at project("g20"/"g40"/"g70").'),
     row('estimate.2', 5, [0.08, 0.03, 0.84, 0.38], [[0.3, 'hold']], [[0, 0.45], [5, 0.25]], ['g20', 'g40', 'g70'], 'The same crowd, 39 lit.'),
     row('impact.1', 5, TOP, [[0.8, 'adv1'], [2.2, 'adv2'], [3.6, 'adv3']], [[0, 0.3], [5, 0.2]], ['m1', 'm2', 'm3'], 'Month labels at project("m1..m3") on "adv1..3" (m1 is nearest; the line ends at m3).'),
-    row('impact.2', 5, LOW, [[0.2, 'hold'], [1.4, 'press1'], [3.0, 'press2']], [[0, 0.2], [1.5, 0.45], [3, 0.55], [5, 0.4]], [], 'Risks and "Verified means..." in the protected near ground, lower third.'),
+    row('impact.2', 5, LOW, [[0.2, 'hold'], [1.4, 'press1'], [3.0, 'press2']], [[0, 0.2], [1.5, 0.45], [3, 0.55], [5, 0.4]], [], 'Slide 10: the risks and "Verified means..." on the left (zone recap).'),
     row('end.1', 6, [0.08, 0.40, 0.84, 0.52], [[0.35, 'eyes'], [3.8, 'black'], [4.0, 'words']], [[0, 0.3], [3.5, 0.15], [6, 0.05]], [], 'Two huge eyes, held, then faint above the closing words.'),
   ];
 })();

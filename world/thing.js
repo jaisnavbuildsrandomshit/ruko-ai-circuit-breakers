@@ -227,7 +227,8 @@ window.WorldThing = function (W) {
       if (uSeamMode > 0.5 && uSeamMode < 1.5 && line >= gap) discard;
       vec3 n = normalize(vN), v = normalize(uCam - vW);
       vec3 gx = dFdx(vP), gy = dFdy(vP);                  // drop the stretched skirt at the edge of the relief
-      if (vNz < 0.09 || abs(gx.z) + abs(gy.z) > 4.5*(length(gx.xy) + length(gy.xy))) discard;
+      bool nose = uMask > 0.5 && abs(vP.x) < 0.24 && vP.y > -0.45 && vP.y < 0.34;   // its steep flanks are face, not skirt
+      if (!nose && (vNz < 0.09 || abs(gx.z) + abs(gy.z) > 4.5*(length(gx.xy) + length(gy.xy)))) discard;
       // columns run down the face and part around what sticks out
       vec2 cells = vec2((vP.x + n.x*0.040 + 0.004*sin(vP.y*9.0))/0.031, (${Y1} - vP.y + n.y*0.012)/0.037);
       // the lids are cut from the sculpt's own formula, not from the face map, so they stay crisp however close we come

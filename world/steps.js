@@ -323,7 +323,7 @@ window.WorldSteps = function (W, Thing, Sets) {
   }
 
   /* ---------- cases.6: a face you know, and what is wearing it ---------- */
-  const SKINTONE = [0.74, 0.58, 0.48];
+  const SKINTONE = [0.60, 0.48, 0.41];
   function friend(S, t) {
     S.camera([0, 2.2, 13.5], [0, 2.0, 0], 40);
     floor(S, { y: -2.2, bright: 0.26, fog: 0.05, cell: 0.4 });
@@ -333,9 +333,9 @@ window.WorldSteps = function (W, Thing, Sets) {
     // the creature first; then the skin it wears, a hair in front, perfectly still until it slides
     if (slide > 0) thing(S, { ...pose, slot: 1, eyes: 1, eyeGlow: 1.2, find: 4.3, fade: 0.55, still: true });
     if (dawn > 0) thing(S, { ...pose, still: true, y: pose.y - 0.22*pose.s*slide, z: pose.z + 0.65, mask: 1, eyes: 0.85, mouth: talk*0.1, talk: talk*0.4,
-      ink: SKINTONE, solid: 0.9, bright: dawn, rim: 0.2, fade: 0.55, gaze: [-0.02, -0.03, 1], cut: lerp(2.0, 0.17, slide) });
+      ink: SKINTONE, solid: 0.74, bright: 0.85*dawn, rim: 0.35, fade: 0.55, gaze: [-0.02, -0.03, 1], cut: lerp(2.0, 0.17, slide) });
     // Meera: very small, holding her own light
-    const at = [0.35, -2.2, 3.2], tall = 1.7, lamp = [at[0] + 0.193*tall, at[1] + 0.46*tall, at[2]], on = ramp(t, 0.2, 0.7);
+    const at = [-1.0, -2.2, 3.2], tall = 1.7, lamp = [at[0] + 0.193*tall, at[1] + 0.46*tall, at[2]], on = ramp(t, 0.2, 0.7);
     Sets.people(S.cam, [...at, tall, 3, 1.25*on, 1]);
     Sets.glows(S.cam, [...lamp, 1.0, 0.98, 0.93, on, 0.17, lamp[0] - 0.05, at[1] + 0.02, lamp[2], 0.9, 0.88, 0.8, 0.22*on, 0.75]);
     cathedral(S, { bright: 0.26, amount: 0.4, near: 0.2*dawn, box: [-30, 30, -60, -10], clear: [pose.x, pose.y - 1, -2], clearR: [3.6*dawn, 4.6, 4] });
@@ -362,8 +362,8 @@ window.WorldSteps = function (W, Thing, Sets) {
     Sets.lines(S.cam, L);
     const open = ease((t - 2.4)/0.5), seen = ramp(t, 3.2, 3.32);
     if (open > 0) for (const x of [1.4, 6.6]) Sets.eye(S.cam, { centre: [x, -0.5, -9], size: [2.5, 1.25], open: open*0.8, gaze: [-0.45*(1 - seen), -0.02], ink: INK, time: S.T + x, split: 1, bright: 1.0 });
-    S.name('long', [LEFT_END + 0.4, 3.85, 0]);
-    S.name('short', [LEFT_END + w + 0.35, -4.35, 0]);
+    S.name('long', [LEFT_END + 0.4, 2.2, 0]);                  // both names stand inside the trench
+    S.name('short', [LEFT_END + w + 0.35, -0.3, 0]);
     S.post.vig = 0.35;
   }
 
@@ -421,7 +421,7 @@ window.WorldSteps = function (W, Thing, Sets) {
     const model = M.model(pose.x, pose.y, pose.z, { rx: pose.rx, ry: pose.ry, s: pose.s });
     const common = { model, vp: S.cam.vp, cam: S.cam.eye, key: KEY, fill: FILL, time: S.T, beamX: beam, fade: 0.7, gaze: [-0.25, -0.05, 1] };
     Thing.sculpt({ mask: 1, eyes: 0.9 }, 0); S.bind();
-    Thing.head({ ...common, beamMode: t > 1.0 ? 2 : 0, ink: SKINTONE, mask: 1, rim: 0.2, solid: 0.9 });   // the same one light
+    Thing.head({ ...common, beamMode: t > 1.0 ? 2 : 0, ink: SKINTONE, mask: 1, rim: 0.35, solid: 0.74 });   // the same one light
     if (t > 1.0) { Thing.sculpt({ mask: 0, eyes: 1 }, 1); S.bind(); Thing.head({ ...common, beamMode: 1, ink: INK, mask: 0 }); }
     // the lamp itself
     const tip = M.point(model, [beam - 0.2, 1.1, 0.7]), foot = M.point(model, [beam + 0.2, -1.4, 0.7]), lamp = [tip[0] - 1.5, 10.5, 3], L = [];
@@ -525,14 +525,19 @@ window.WorldSteps = function (W, Thing, Sets) {
     S.camera([0, 2.7, 15.0 - 0.8*ramp(t, 0, 6)], [0, 3.0, -2], 42);
     floor(S, { y: -0.7, bright: 0.26, fog: 0.04, cell: 0.4 });
     thing(S, { x: 0.4, y: 5.4, z: -17, s: 6.2, eyes: 0.9, bright: 0.7, fade: 0.75, rx: 0.2, find: 3.0 });
-    const data = [], G = [];
+    const data = [], G = [], pools = [], SWAY = 0.16, LIFT = 0.07;
     TEN_AT.forEach(([x, z], i) => {
-      const on = ramp(t, 0.5 + i*0.22, 0.9 + i*0.22), tall = 2.7 + 0.6*hash(i + 3), side = i % 3 === 1 ? -1 : 1, rise = 0.04*Math.sin(S.T*0.9 + i*2);
-      data.push(x, -0.7 + rise, z, tall, 6 + i, 0.3 + 0.75*on, side);
-      const lamp = [x + side*0.193*tall, -0.7 + 0.46*tall + rise, z - 0.05];
-      G.push(...lamp, 1.0, 0.97, 0.9, on, 0.12, lamp[0], -0.66, z - 0.4, 0.95, 0.94, 0.88, 0.16*on, 0.6);
+      const pose = 6 + i, on = ramp(t, 0.5 + i*0.22, 0.9 + i*0.22), tall = 2.7 + 0.6*hash(i + 3), side = i % 3 === 1 ? -1 : 1;
+      data.push(x, -0.7, z, tall, pose, 0.3 + 0.75*on, side);
+      // the lamp goes where the figure shader puts its lantern, and its light is never quite steady
+      const sway = SWAY*Math.sin(S.T*0.8 + pose*2.1), lift = LIFT*Math.pow(Math.max(0, Math.sin(S.T*0.55 + pose*2.3)), 4);
+      const flicker = on*(0.85 + 0.09*Math.sin(S.T*7.3 + i*5) + 0.06*Math.sin(S.T*17 + i*2));
+      const lamp = [x + side*0.193*tall + 0.21*sway, -0.7 + (0.46 + lift)*tall, z - 0.05];
+      G.push(...lamp, 1.0, 0.97, 0.9, flicker, 0.12);
+      pools.push(lamp[0], -0.66, z - 0.4, 0.95, 0.94, 0.88, 0.20*flicker, -0.75);
     });
-    Sets.people(S.cam, data);
+    Sets.glows(S.cam, pools, false);      // light on the floor, not cut by it; the figures are drawn over it
+    Sets.people(S.cam, data, [SWAY, LIFT, S.T]);
     Sets.glows(S.cam, G);
     cathedral(S, { bright: 0.24, amount: 0.4, near: 0, box: [-34, 34, -60, -26] });
     S.post.vig = 0.55;
@@ -541,7 +546,6 @@ window.WorldSteps = function (W, Thing, Sets) {
   /* ---------- stakeholders.1: six chains ---------- */
   const CHAINS = [[-13.5, 5.7, [-0.83, 0.46, 0.22]], [-14.5, 2.2, [-0.62, -0.74, 0.34]], [-13.5, -2.6, [-0.34, -1.52, -0.02]],
     [13.5, 5.7, [0.83, 0.46, 0.22]], [14.5, 2.2, [0.62, -0.74, 0.34]], [13.5, -2.6, [0.34, -1.52, -0.02]]];   // temples, jaw, neck
-  const HOLDER_Y = [7.0, 3.75, -0.9];                       // where each name stands: above or below its chain, never on it
   function chains(S, t) {
     const locked = CHAINS.reduce((n, _, i) => n + ramp(t, 1.0 + i*0.7, 1.12 + i*0.7), 0)/6;
     const jolt = CHAINS.reduce((s, _, i) => s + shake(t, 1.0 + i*0.7, 0.09), 0);
@@ -572,7 +576,11 @@ window.WorldSteps = function (W, Thing, Sets) {
         for (let j = 0; j < 20; j++) { const a = j/20*6.2832, b = (j + 1)/20*6.2832; L.push(to[0] + Math.cos(a)*r*1.15, to[1] + Math.sin(a)*r*1.15, to[2] + 0.2, to[0] + Math.cos(b)*r*1.15, to[1] + Math.sin(b)*r*1.15, to[2] + 0.2, ...BONE, closed, 8); }
         G.push(to[0], to[1], to[2] + 0.3, 1, 0.98, 0.93, 0.5 + 0.5*Math.exp(-(t - at)*3), 0.16);
       }
-      S.name('holder' + (i + 1), [Math.sign(x)*9.1, HOLDER_Y[i % 3], 1.0]);
+      // the name rides just above the outer end of its own chain (slides.js lifts each by the same gap);
+      // a chain that rises toward the head is measured where it comes closest to the name
+      const along = X => { const k = (Math.abs(x) - X)/(Math.abs(x) - Math.abs(to[0])); return [from[1] + dy*k, from[2] + dz*k]; };
+      const [hy, hz] = [along(9.2), along(5.0)].sort((p, q) => q[0] - p[0])[0];
+      S.name('holder' + (i + 1), [Math.sign(x)*9.2, hy, hz]);
     });
     Sets.lines(S.cam, L, false);
     Sets.glows(S.cam, G, false);
@@ -652,10 +660,14 @@ window.WorldSteps = function (W, Thing, Sets) {
     const off = SLAM.map(at => Math.pow(clamp((t - at + 0.2)/0.2), 2.0));
     const jolt = SLAM.reduce((n, at) => n + shake(t, at, 0.22), 0);
     // low and close on the one about to fall; then back to see all five
-    let x = LEVER(0);
-    for (let i = 1; i < 5; i++) x = lerp(x, LEVER(i), ease((t - SLAM[i] + 0.75)/0.55));
+    let x = LEVER(0), near = 9.6;
+    for (let i = 1; i < 5; i++) {                             // the view holds every breaker from the first to the falling one
+      const k = ease((t - SLAM[i] + 0.75)/0.55);
+      x = lerp(x, (LEVER(0) + LEVER(i))/2, k);
+      near = lerp(near, Math.max(9.6, (i*2.3 + 2.4)/0.755), k);
+    }
     const back = ease((t - 5.3)/1.3);
-    S.camera([lerp(x*0.75, 1.6, back) + jolt*0.4, lerp(0.9, 2.2, back) + jolt, lerp(9.6, 20.5, back)], [lerp(x, 1.6, back), lerp(4.1, 4.4, back), 0], 46, { still: true });
+    S.camera([lerp(x*0.75, 1.6, back) + jolt*0.4, lerp(0.9, 2.2, back) + jolt, lerp(near, 20.5, back)], [lerp(x, 1.6, back), lerp(4.1, 4.4, back), 0], 46, { still: true });
     floor(S, { y: 0, bright: 0.34, fog: 0.035, grid: 0.2 });
     thing(S, { x: 8.6, y: 12.6, z: -15, s: 5.8, eyes: 1, mouth: 0.22, fade: 0.4, find: 0.5, rim: 1.3, ry: -0.2, dead: off });
     const panel = [], grip = [], L = [], G = [];
@@ -670,7 +682,7 @@ window.WorldSteps = function (W, Thing, Sets) {
       const age = t - SLAM[i];
       if (age > 0 && age < 0.8) for (let k = 0; k < 40; k++) { const a = k/40*6.2832, b2 = (k + 1)/40*6.2832, r = 1 + age*6; L.push(px + Math.cos(a)*r, 0.05, 1.5 + Math.sin(a)*r, px + Math.cos(b2)*r, 0.05, 1.5 + Math.sin(b2)*r, ...BONE, 0.8*(1 - age/0.8), 3); }
       S.name('lever' + (i + 1), [px, 6.5, 1.0]);
-      S.name('base' + (i + 1), [px, -0.35, 1.8]);
+      S.name('base' + (i + 1), lerp3([px, 6.8, 1.0], [px, -0.35, 1.8], back)); // above its breaker while we are close
     }
     skinSolid(S, panel, { ink: [0.14, 0.2, 0.17], rim: 1.4, bright: 0.85 });
     skinSolid(S, grip, { ink: [0.95, 0.93, 0.86], rim: 1.6, bright: 1.2 });
@@ -685,7 +697,7 @@ window.WorldSteps = function (W, Thing, Sets) {
   const CROWD = Array.from({ length: 100 }, (_, k) => ({ x: (k % 10 - 4.5)*1.38 + 0.26*(hash(k) - 0.5), z: (4.5 - Math.floor(k/10))*1.2 - 1.2 + 0.2*(hash(k + 200) - 0.5) }));
   const COUNTS = [11, 22, 39], TURNS = [[1.0, 2.2], [3.4, 4.3], [5.4, 6.8]];
   function crowd(S, t, all) {
-    S.camera([0, 17, 13.5], [0, 0, -0.9], 42, { shx: 0.27, shy: -0.04, still: true });
+    S.camera([0, 19.4, 15.5], [0, 0, -0.9], 42, { shx: 0.2, shy: -0.04, still: true });
     floor(S, { y: 0, bright: 0.16, fog: 0.032, flow: 0.25 });
     const data = [], G = [];
     let lit = 0;
@@ -705,7 +717,7 @@ window.WorldSteps = function (W, Thing, Sets) {
     Sets.glows(S.cam, G, false);
     for (const x of [-2.3, 2.3]) Sets.eye(S.cam, { centre: [x, 0.8, -10.5], size: [1.7, 0.85], open: 0.75*ease((t - 0.6)/0.8), gaze: [-0.06*x, -0.1], ink: INK, time: S.T + x, bright: 0.75 });
     cathedral(S, { bright: 0.22, amount: 0.35, near: 0, box: [-36, 36, -70, -30], top: 22 });
-    S.name('g20', [8.4, 0.6, 3.1]); S.name('g40', [8.4, 0.6, 1.8]); S.name('g70', [8.4, 0.6, 0.4]);
+    S.name('g20', [6.75, 0.6, 3.0]); S.name('g40', [6.75, 0.6, 1.8]); S.name('g70', [6.75, 0.6, 0.6]);   // level with the last lit row of each
     S.post.vig = 0.45;
   }
 
@@ -767,7 +779,7 @@ window.WorldSteps = function (W, Thing, Sets) {
   def('estimate.1', 0.8, (S, t) => crowd(S, t, false));
   def('estimate.2', 0, (S, t) => crowd(S, t, true));
   def('impact.1', 0.8, (S, t) => frontline(S, t, false));
-  def('impact.2', 0, (S, t) => frontline(S, t, true));
+  def('impact.2', 0.8, (S, t) => frontline(S, t, true));
   def('end.1', 0.7, ending);
 
   STEPS['title.1'] = { draw(t, S) {

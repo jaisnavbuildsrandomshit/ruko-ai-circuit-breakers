@@ -203,10 +203,10 @@ window.WorldSets = function (W, Thing) {
 
   /* ---------- lights ---------- */
   const glowProg = W.program(`
-    uniform mat4 uView, uProj; in vec3 aP; in vec4 aC; in float aR; out vec4 vC; out vec2 vU;
-    void main() { ${quad} vU = q*2.0 - 1.0; vec4 v = uView*vec4(aP, 1.0); v.xy += vU*aR*3.0; vC = aC; gl_Position = uProj*v; }`, `
-    in vec4 vC; in vec2 vU; out vec4 o;
-    void main() { float d = length(vU)*3.0; o = vec4(vC.rgb*vC.a*(smoothstep(1.0, 0.6, d) + 0.34*exp(-d*d*0.7)*smoothstep(3.0, 2.0, d)), 0.0); }`);
+    uniform mat4 uView, uProj; in vec3 aP; in vec4 aC; in float aR; out vec4 vC; out vec2 vU; out float vFlat;
+    void main() { ${quad} vU = q*2.0 - 1.0; vFlat = aR < 0.0 ? 1.0 : 0.0; vec4 v = uView*vec4(aP, 1.0); v.xy += vU*abs(aR)*3.0*vec2(1.0, 1.0 - 0.7*vFlat); vC = aC; gl_Position = uProj*v; }`, `
+    in vec4 vC; in vec2 vU; in float vFlat; out vec4 o;   // a negative radius is light lying on a floor: flat, with no disc in it
+    void main() { float d = length(vU)*3.0; o = vec4(vC.rgb*vC.a*mix(smoothstep(1.0, 0.6, d) + 0.34*exp(-d*d*0.7)*smoothstep(3.0, 2.0, d), exp(-d*d*0.8)*smoothstep(3.0, 1.5, d), vFlat), 0.0); }`);
   const glowMesh = W.mesh(glowProg, [['aP', 3], ['aC', 4], ['aR', 1]], { divisor: 1 });
   function glows(cam, data, depth = true) {
     if (!data.length) return;
@@ -413,11 +413,12 @@ window.WorldSets = function (W, Thing) {
   }
   const figures = figureAtlas();
   const figureProg = W.program(`
-    uniform mat4 uView, uProj; in vec3 aP; in float aH, aPose, aLit, aW; out vec2 vQ; out float vPose, vLit;
-    void main() { ${quad} vec4 v = uView*vec4(aP, 1.0); v.xy += vec2((q.x - 0.5)*aH*0.5*abs(aW), q.y*aH); vQ = vec2(aW < 0.0 ? 1.0 - q.x : q.x, 1.0 - q.y); vPose = aPose; vLit = aLit; gl_Position = uProj*v; }`, `
-    uniform sampler2D uTex; uniform vec3 uRimC; in vec2 vQ; in float vPose, vLit; out vec4 o;
+    uniform mat4 uView, uProj; uniform vec3 uLife; in vec3 aP; in float aH, aPose, aLit, aW; out vec2 vQ; out float vPose, vLit;
+    void main() { ${quad} vec4 v = uView*vec4(aP, 1.0); v.xy += vec2((q.x - 0.5)*aH*0.5*abs(aW) + uLife.x*sin(uLife.z*0.8 + aPose*2.1)*q.y*q.y, q.y*aH); vQ = vec2(aW < 0.0 ? 1.0 - q.x : q.x, 1.0 - q.y); vPose = aPose; vLit = aLit; gl_Position = uProj*v; }`, `
+    uniform sampler2D uTex; uniform vec3 uRimC, uLife; in vec2 vQ; in float vPose, vLit; out vec4 o;
     void main() {
-      vec2 uv = vec2((vPose + vQ.x)/16.0, vQ.y);
+      float lift = uLife.y*pow(max(0.0, sin(uLife.z*0.55 + vPose*2.3)), 4.0);          // now and then the lantern is raised
+      vec2 uv = vec2((vPose + vQ.x)/16.0, vQ.y + lift*smoothstep(0.72, 0.86, vQ.x));
       float a = texture(uTex, uv).a;
       if (a < 0.5) discard;
       // lit from the lamp in front of them: an edge of warm light, the backs nearly black
@@ -428,10 +429,10 @@ window.WorldSets = function (W, Thing) {
       o = vec4(vec3(0.020, 0.024, 0.024) + uRimC*vLit*(toward*(0.22 + 1.6*near) + top*0.14 + near*0.12), 1.0);
     }`);
   const figureMesh = W.mesh(figureProg, [['aP', 3], ['aH', 1], ['aPose', 1], ['aLit', 1], ['aW', 1]], { divisor: 1 });
-  function people(cam, data) {
+  function people(cam, data, life = [0, 0, 0]) {   // sway, lantern lift, time
     solidState();
     figureMesh.update(data);
-    figureProg.use({ uView: cam.view, uProj: cam.proj, uTex: figures, uRimC: [0.93, 0.92, 0.86] });
+    figureProg.use({ uView: cam.view, uProj: cam.proj, uLife: life, uTex: figures, uRimC: [0.93, 0.92, 0.86] });
     figureMesh.instanced();
   }
 
