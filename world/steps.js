@@ -22,12 +22,121 @@ window.WorldSteps = function (W, Sets) {
   const box = (o, c, h, kind = 0, { seed = 0, cell = [2.05, 3], e = [1, 1, 1, 1], yaw = 0, pitch = 0 } = {}) => { o.push(...c, ...h, seed, kind, ...cell, ...e, yaw, pitch); return o; };
   const light = (o, c, h, colour, k = 1, r = {}) => box(o, c, h, 3, { e: [...colour, k], ...r });
   const keptBoxes = new Map();
-  const once = (key, make) => { if (!keptBoxes.has(key)) { const d = []; make(d); keptBoxes.set(key, Sets.keepBoxes(d)); } return keptBoxes.get(key); };
+  const once = (key, make) => { if (!keptBoxes.has(key)) { const d = [], drums = []; make(d, drums); keptBoxes.set(key, Sets.keepBoxes(d, drums)); } return keptBoxes.get(key); };
 
   /** for a camera that looks straight ahead: the point `dist` in front of it that stands at pixel (px, py) of a 1920 x 1080 frame */
   const pixel = (S, px, py, dist) => { const { proj: p, eye: e } = S.cam; return [e[0] + (px/960 - 1 + p[8])/p[0]*dist, e[1] + (1 - py/540 + p[9])/p[5]*dist, e[2] - dist]; };
 
+  /** the point that stands at (fx, fy) of the frame, `dist` in front of any camera */
+  const framed = (S, fx, fy, dist) => { const { view: v, proj: p, eye: e } = S.cam, a = (fx*2 - 1 + p[8])/p[0]*dist, b = (1 - fy*2 + p[9])/p[5]*dist; return [0, 1, 2].map(i => e[i] + v[i*4]*a + v[i*4 + 1]*b - v[i*4 + 2]*dist); };
+
   const WIRE_Y = 9, WIRE_X = 5.2;
+
+  /* ---------- what makes it an Indian street ---------- */
+  const PLASTER = [[1.25, 1.02, 0.86], [1.05, 1.18, 1.22], [1.28, 0.98, 0.92], [1.12, 1.16, 0.90], [1.02, 1.02, 1.02], [0.90, 1.08, 1.05]];      // limewash, faded by many monsoons
+  const PAINT = [[0.55, 0.10, 0.08], [0.08, 0.22, 0.42], [0.08, 0.32, 0.20], [0.50, 0.34, 0.06], [0.30, 0.10, 0.28]];
+  const CLOTH = [[1.6, 0.7, 0.5], [0.6, 1.0, 1.6], [1.7, 1.5, 1.2], [1.5, 1.2, 0.4], [0.7, 1.4, 1.0], [1.5, 0.6, 1.0]];
+  const pick = (list, n) => list[Math.floor(hash(n)*list.length)];
+  /** a straight bar between two points */
+  const bar = (d, a, b, thick, kind = 2, o = {}) => { const v = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...v); return box(d, lerp3(a, b, 0.5), [thick, thick, l/2 + thick*0.5], kind, { yaw: Math.atan2(v[0], v[2]), pitch: -Math.asin(v[1]/l), ...o }); };
+  /** a dead cable hanging between two points */
+  const slack = (d, a, b, drop, thick, n = 5) => { const f = u => { const q = lerp3(a, b, u); q[1] -= 4*drop*u*(1 - u); return q; }; for (let i = 0; i < n; i++) bar(d, f(i/n), f((i + 1)/n), thick, 5, { e: [0.10, 0.10, 0.11, 1] }); };
+  /** a water tank: black, ribbed, on a stand of four legs or straight on the roof */
+  function tank(d, drums, x, y, z, k, id) {
+    const leg = hash(id + 1) > 0.4 ? 0.9*k : 0.12;
+    if (leg > 0.2) { for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) box(d, [x + a*0.6*k, y + leg/2, z + b*0.6*k], [0.07*k, leg/2, 0.07*k], 0, { seed: id }); }
+    box(d, [x, y + leg, z], [0.85*k, 0.06*k, 0.85*k], 0, { seed: id });
+    const o = { seed: id, e: [0.26, 0.27, 0.29, 1] };
+    box(drums, [x, y + leg + 0.95*k, z], [0.80*k, 0.88*k, 0.80*k], 6, o); box(drums, [x, y + leg + 1.92*k, z], [0.55*k, 0.10*k, 0.55*k], 5, o); box(drums, [x, y + leg + 2.08*k, z], [0.24*k, 0.09*k, 0.24*k], 5, o);
+  }
+  /** what every roof here carries: a stair-head room, tanks, a dish, a line of washing. full: near enough to see it all */
+  function roof(d, drums, x, y, z, w, l, id, full = true) {
+    const s = hash(id) > 0.5 ? 1 : -1, tint = pick(PLASTER, id + 4), hx = x + s*w*0.45, hz = z - l*0.35;
+    box(d, [hx, y + 1.35, hz], [Math.min(2.0, w*0.4), 1.35, Math.min(2.4, l*0.4)], 5, { seed: id, e: [...tint, 0.9] }); box(d, [hx, y + 2.8, hz], [Math.min(2.3, w*0.45), 0.10, Math.min(2.7, l*0.45)], 0, { seed: id });
+    const n = w > 9 ? 3 : hash(id + 2) > 0.5 ? 2 : 1, k = w > 9 ? 1.7 : 1.05;
+    for (let i = 0; i < n; i++) tank(d, drums, x - s*w*(0.55 - i*0.30), y, z + l*(hash(id + 7) - 0.35)*0.8, k*(0.85 + 0.3*hash(id + i)), id + i);
+    if (!full) return;
+    for (const [cx, cz, a, b] of [[0, l, w, 0.1], [0, -l, w, 0.1], [w, 0, 0.1, l], [-w, 0, 0.1, l]]) box(d, [x + cx, y + 0.45, z + cz], [a, 0.45, b], 5, { seed: id, e: [...tint, 0.85] });      // the parapet
+    if (hash(id + 11) > 0.35) { const q = [x + w*0.7*(hash(id + 12) - 0.5), y + 1.0, z + l*0.8]; box(d, [q[0], y + 0.8, q[2]], [0.04, 0.8, 0.04], 2, { seed: id }); box(drums, [q[0], y + 1.7, q[2] + 0.12], [0.45, 0.05, 0.45], 5, { seed: id, pitch: 1.0, yaw: 0.5*(hash(id + 13) - 0.5), e: [1.6, 1.65, 1.7, 1] }); }
+    if (hash(id + 14) > 0.4) washing(d, [x - w*0.8, y + 1.9, z + l*0.45], [x + w*0.8, y + 1.9, z + l*0.45], id);
+  }
+  function washing(d, a, b, id, poles = true) {
+    if (poles) for (const p of [a, b]) box(d, [p[0], p[1] - 0.95, p[2]], [0.035, 0.98, 0.035], 2, { seed: id });
+    bar(d, a, b, 0.012); const l = Math.hypot(b[0] - a[0], b[2] - a[2]), yaw = Math.atan2(-(b[2] - a[2]), b[0] - a[0]);
+    for (let u = 0.35/l; u < 1 - 0.4/l; u += (0.55 + 0.6*hash(id + u*31))/l) { const h = 0.28 + 0.5*hash(id + u*57), p = lerp3(a, b, u); box(d, [p[0], p[1] - h, p[2]], [0.20 + 0.22*hash(id + u*77), h, 0.012], 5, { seed: id + u, yaw, e: [...pick(CLOTH, id + u*91), 0.8] }); }
+  }
+  /** an old block at the edge of the street: a shuttered shop below, galleries above, an extra floor somebody added */
+  const FLOOR = 3.1, SHOP = 3.5;
+  const OLD = [];
+  for (const side of [-1, 1]) for (let z = 58, i = 0; z > -1100; i++) {
+    const id = 4000 + (side + 1)*500 + i, l = 4.4 + 3.2*hash(id), floors = Math.min(z > -4 && side < 0 ? 2 : 9, 2 + Math.floor(5*hash(id + 1)) + (hash(id + 2) > 0.85 ? 2 : 0));
+    if (hash(id + 3) > 0.13) OLD.push({ id, i, side, x: side*18.4, z: z - l, w: 3.5, l, floors }); else OLD.push({ id, i, side, x: side*18.4, z: z - l, w: 3.5, l, floors: 0 });
+    z -= 2*l + 0.15 + (hash(id + 5) > 0.7 ? 1.6 : 0);
+  }
+  const TREES = OLD.filter(b => !b.floors && b.z < 26 && b.z > -330).map((b, i) => [b.side*13.2, 0, b.z, 11 + 4*hash(b.id), 11.5 + 3.5*hash(b.id + 1), 2 + i % 2]);
+  /** a board with a word on it; facing: -1 toward the camera that comes down the street, else a side */
+  const board = (d, c, h, n, id, { yaw = 0, on = 0.5 } = {}) => box(d, c, [...h, 0.05], 20 + n, { seed: id, yaw, e: [...pick(PAINT, id), on] });
+  const TRIM = [], TRIM_DRUMS = [];                              // what hangs on the blocks: too small for the wet road to mirror
+  const town = () => once('town', d => {
+    for (const { id, i, side: s, x, z, w, l, floors } of OLD) {
+      const near = z > -170, face = x - s*w, f = TRIM, tint = pick(PLASTER, id + 6);                       // the wall on the street
+      if (!floors) { box(d, [x, 1.3, z], [0.14, 1.3, l], 5, { seed: id, e: [...tint, 1] }); if (hash(id + 8) > 0.5) board(d, [x - s*0.22, 1.35, z], [2.1, 0.55], 15, id, { yaw: -s*Math.PI/2, on: 0.10 }); continue; }
+      const h = floors*FLOOR/2, top = SHOP + 2*h, extra = hash(id + 9) > 0.55;
+      box(d, [x, SHOP + h, z], [w, h, l], 1.25, { seed: id, cell: [2.2, FLOOR], e: [...tint, 1.05] });
+      box(d, [x + s*0.5, SHOP/2, z], [w - 0.5, SHOP/2, l], 5, { seed: id + 0.2, e: [...tint, 0.8] });
+      const bays = Math.max(1, Math.round(2*l/3.4)), bw = l/bays;
+      for (let b = 0; b < bays; b++) {
+        const bz = z - l + (2*b + 1)*bw, n = (i*5 + b*4 + (s > 0 ? 7 : 0)) % 15, lit = hash(id + b*7);
+        box(d, [face + s*0.5, 1.45, bz], [0.06, 1.45, bw - 0.28], 6, { seed: id + b, e: [...lerp3([0.9, 0.95, 1.0], mul(pick(PAINT, id + b), 2.4), 0.5), 1] });                       // its shutter, down
+        if (near && lit > 0.55) board(d, [face - s*0.10, SHOP - 0.42, bz], [bw - 0.35, 0.40], n, id + b, { yaw: -s*Math.PI/2, on: lit > 0.80 ? 0.55 : 0.12 });
+        if (near && hash(id + b*11) > 0.74) board(d, [face - s*1.05, SHOP + 0.9 + 0.8*hash(id + b), bz + bw*0.8], [0.95, 0.40], (n + 5) % 15, id + b + 9, { on: hash(id + b*13) > 0.55 ? 0.6 : 0.14 });      // one that hangs out over the pavement
+      }
+      box(f, [face - s*0.7, SHOP + 0.02, z], [0.75, 0.05, l], 6, { seed: id + 0.4, e: [0.8, 0.85, 0.9, 1] });                                      // a tin awning
+      for (let k = 1; k < floors; k++) {                         // the galleries
+        const y = SHOP + k*FLOOR; box(f, [face - s*0.55, y, z], [0.58, 0.09, l - 0.1], 0, { seed: id + k });
+        if (!near) continue;
+        if (hash(id + k*17) > 0.35) { box(f, [face - s*1.08, y + 0.95, z], [0.03, 0.03, l - 0.1], 2, { seed: id + k }); for (let q = -l + 0.2; q < l; q += 0.62) box(f, [face - s*1.08, y + 0.5, z + q], [0.022, 0.46, 0.022], 2, { seed: id + q }); }
+        else box(f, [face - s*1.08, y + 0.52, z], [0.06, 0.45, l - 0.1], 5, { seed: id + k, e: [...tint, 0.95] });
+        if (hash(id + k*19) > 0.45) washing(f, [face - s*1.18, y + 2.1, z - l + 0.5], [face - s*1.18, y + 2.1, z + l*0.4], id + k, false);
+        if (hash(id + k*23) > 0.5) box(f, [face - s*0.30, y + 2.35, z + l*0.7], [0.28, 0.27, 0.42], 5, { seed: id + k, e: [1.5, 1.5, 1.45, 1] });                            // an air conditioner
+      }
+      if (near && z > -200) for (let k = 0; k < floors; k++) if (hash(id + k*29) > 0.55) box(f, [x + s*(1.6*hash(id + k) - 0.8), SHOP + k*FLOOR + 0.55, z + l + 0.24], [0.42, 0.27, 0.26], 5, { seed: id + k, e: [1.5, 1.5, 1.45, 1] });
+      if (extra) { box(d, [x + s*0.8, top + 1.4, z - l*0.2], [w - 0.9, 1.4, l*0.62], 1.25, { seed: id + 0.6, cell: [2.2, 2.8], e: [...pick(PLASTER, id + 21), 1] }); }
+      roof(f, TRIM_DRUMS, x, top, z + (extra ? l*0.55 : 0), w, extra ? l*0.45 : l, id, near);
+      for (const a of [-1, 1]) if (near && !extra) for (const q of [-0.6, 0.6]) box(f, [x + a*(w - 0.3), top + 1.2, z + q*l], [0.05, 1.2, 0.05], 2, { seed: id });    // bars left standing for the next floor
+    }
+  });
+  const trim = () => (town(), once('trim', (d, drums) => { for (const v of TRIM) d.push(v); for (const v of TRIM_DRUMS) drums.push(v); }));
+  /** what stands on the ground: a tea stall with its shutter down, an auto-rickshaw, a handcart; and the big towers' own washing and boxes */
+  function auto(d, drums, x, z, turn, id) {
+    const c = Math.cos(turn), k = Math.sin(turn), at = (a, b, e) => [x + a*c + e*k, b, z + e*c - a*k], put = (p, h, e, o = {}) => box(d, at(...p), h, 5, { seed: id, yaw: turn, e: [...e, 1], ...o });
+    const BLACK = [0.22, 0.22, 0.23], YELLOW = [1.5, 1.05, 0.18];
+    put([0, 0.62, -0.35], [0.66, 0.30, 0.95], YELLOW); put([0, 0.95, -1.18], [0.66, 0.42, 0.08], BLACK); put([0, 0.55, 0.85], [0.34, 0.30, 0.42], YELLOW, { pitch: 0.3 });     // tub, back, nose
+    put([0, 1.72, -0.30], [0.69, 0.05, 1.02], BLACK); put([0, 1.52, -1.20], [0.67, 0.22, 0.05], BLACK); put([0, 1.66, 0.62], [0.60, 0.05, 0.22], BLACK, { pitch: 0.35 });          // the hood
+    for (const a of [-0.62, 0.62]) { put([a, 1.30, 0.62], [0.025, 0.42, 0.03], BLACK, { pitch: -0.25 }); put([a, 1.35, -0.35], [0.02, 0.38, 0.03], BLACK); }
+    put([0, 0.98, -0.75], [0.56, 0.08, 0.28], BLACK); put([0, 1.08, 0.78], [0.42, 0.03, 0.03], BLACK);
+    for (const p of [[-0.60, 0.21, -0.72], [0.60, 0.21, -0.72], [0, 0.21, 1.08]]) box(drums, at(...p), [0.21, 0.05, 0.21], 5, { seed: id, pitch: Math.PI/2, yaw: turn + Math.PI/2, e: [...mul(BLACK, 0.6), 1] });
+  }
+  function stall(d, drums, x, z, id) {
+    box(d, [x, 0.55, z], [1.15, 0.45, 0.60], 6, { seed: id, e: [0.5, 1.1, 1.3, 1] }); box(d, [x, 1.65, z - 0.45], [1.15, 0.65, 0.05], 6, { seed: id, e: [0.9, 0.95, 1.0, 1] });
+    for (const a of [-1.1, 1.1]) for (const b of [-0.55, 0.75]) box(d, [x + a, 1.2, z + b], [0.035, 1.2, 0.035], 2, { seed: id });
+    box(d, [x, 2.48, z + 0.1], [1.45, 0.035, 0.95], 6, { seed: id, pitch: 0.14, e: [0.9, 0.95, 1.0, 1] }); board(d, [x, 2.16, z + 0.80], [1.0, 0.27], 2, id, { on: 0.9 });
+    box(drums, [x - 0.5, 1.14, z + 0.1], [0.17, 0.14, 0.17], 5, { seed: id, e: [1.8, 1.8, 1.8, 1] }); box(d, [x + 1.9, 0.42, z + 0.4], [0.18, 0.03, 0.75], 5, { seed: id, e: [1.3, 0.9, 0.6, 1] }); for (const b of [-0.6, 0.6]) box(d, [x + 1.9, 0.2, z + 0.4 + b], [0.15, 0.2, 0.03], 5, { seed: id, e: [1.3, 0.9, 0.6, 1] });
+  }
+  const STANDS = [[-11.2, 9, 0.12, 0], [-11.6, -20, 2.95, 0], [11.2, -10, -0.10, 0], [11.4, -52, 3.0, 0], [-11.3, -74, 0.2, 0], [11.2, -128, 0.1, 0], [-11.4, -150, 3.1, 0], [11.6, 20, 0.05, 0], [-11.6, 1.5, 0, 1], [11.8, -27, 0, 1], [-11.8, -98, 0, 1], [11.8, -178, 0, 1]];
+  const clutter = () => once('clutter', (d, drums) => {
+    STANDS.forEach(([x, z, turn, kind], i) => kind ? stall(d, drums, x, z, 5200 + i) : auto(d, drums, x, z, turn, 5200 + i));
+    for (const { id, x, z, w, d: deep, h, row } of TOWERS) {
+      if (row || z < -150) continue;
+      const s = Math.sign(x), face = x - s*w, floors = Math.round(2*h/3), tint = pick(PLASTER, id);
+      for (const q of [-0.55, 0.45]) for (let f = 2; f < Math.min(floors, 38); f++) {                    // a column of balconies up the street side
+        const y = 7 + f*3 + 0.35, bz = z + q*deep; box(d, [face - s*0.65, y, bz], [0.65, 0.08, 2.0], 0, { seed: id + f }); box(d, [face - s*1.24, y + 0.5, bz], [0.05, 0.46, 2.0], 5, { seed: id + f, e: [...tint, 1] });
+        if (f < 22 && hash(id + f*7 + q) > 0.6) washing(d, [face - s*1.30, y + 1.7, bz - 1.8], [face - s*1.30, y + 1.7, bz + 1.8], id + f + q, false);
+      }
+      const cols = Math.round(2*w/2.05); for (let f = 1; f < Math.min(floors, 30); f++) for (let c = 0; c < cols; c++) if (hash(id + f*41 + c*13) > 0.86) box(d, [x - w + (c + 0.5)*2.05, 7 + f*3 + 0.28, z + deep + 0.24], [0.42, 0.26, 0.26], 5, { seed: id + f + c, e: [1.5, 1.5, 1.45, 1] });   // boxes under the windows
+    }
+  });
+  const roofs = () => once('roofs', (d, drums) => { for (const { id, x, z, w, d: deep, h, row } of TOWERS) roof(d, drums, x, 2*h + 7, z + deep*0.35, w*0.9, deep*0.5, id, row === 0 && z > -150); });
   /** the city: two walls of the same tower, over and over, and at the end something far too large */
   const TOWERS = [];
   for (const side of [-1, 1]) for (let row = 0; row < 3; row++) for (let k = -2; k < 27; k++) {
@@ -39,45 +148,59 @@ window.WorldSteps = function (W, Sets) {
   const city = () => once('city', d => {
     for (const { id, x, z, w, d: deep, h, row } of TOWERS) {
       const s = Math.sign(x), tone = 0.8 + 0.4*hash(id + 9);
-      box(d, [x, h + 7, z], [w, h, deep], 1, { seed: id, e: [1, 1, 1, tone] });
+      box(d, [x, h + 7, z], [w, h, deep], 1, { seed: id, e: [...pick(PLASTER, id), tone] });
       box(d, [x, 3.5, z], [w - 2.2, 3.5, deep - 2.2], 0, { seed: id + 0.3 });                              // it stands on a dark undercroft
       if (row < 2) for (const a of [-1, 0, 1]) box(d, [x - s*(w - 0.9), 3.5, z + a*(deep - 1.2)], [0.9, 3.5, 1.2], 0, { seed: id + a*0.1 });
-      box(d, [x + s*w*0.2, 2*h + 7 + 4, z - deep*0.3], [w*0.35, 6, deep*0.4], 0, { seed: id + 0.7 });                 // plant on the roof
-      if (row < 2) box(d, [x - s*(w + 1.6), h + 9, z + deep*0.62], [1.7, h + 5, 2.6], 0, { seed: id + 0.5 });             // a windowless shaft on the street side
+      if (row === 1) box(d, [x - s*(w + 1.6), h + 9, z + deep*0.62], [1.7, h + 5, 2.6], 0, { seed: id + 0.5 });             // a windowless shaft on the street side
     }
     for (const z of [-205, -481, -757]) box(d, [0, 44, z], [30, 5.5, 5], 1, { seed: -z, cell: [2.5, 3.6], e: [1, 1, 1, 1] });     // bridges over the street
     for (const s of [-1, 1]) box(d, [s*225, 330, MONOLITH], [212, 330, 60], 1, { seed: 7000 + s, cell: [4.6, 6], e: [1, 1, 1, 1.2] });
     box(d, [0, 420, MONOLITH + 1], [14, 240, 58], 0, { seed: 7003 });
-    for (const s of [-1, 1]) box(d, [s*20.6, 0.12, -560], [1.0, 0.24, 640], 0, { seed: s + 20 });                 // kerbs
+    for (const s of [-1, 1]) { box(d, [s*11.9, 0.09, -500], [3.0, 0.10, 700], 0, { seed: s + 20 }); box(d, [s*8.85, 0.13, -500], [0.12, 0.15, 700], 5, { seed: s + 24, e: [1.4, 1.35, 1.2, 1] }); }         // pavement and kerb
   });
-  /** the frames that carry the wire, one every 46 m */
-  const posts = () => once('posts', d => {
-    for (let k = -1; k < 24; k++) {
-      const z = 7 - k*46;
-      box(d, [WIRE_X + 3.4, 5.6, z], [0.22, 5.6, 0.32], 2, { seed: k });
-      box(d, [WIRE_X + 1.2, 10.6, z], [2.6, 0.16, 0.2], 2, { seed: k + 0.4 });
-      box(d, [WIRE_X, 9.85, z], [0.07, 0.75, 0.07], 2, { seed: k + 0.6 });
-      box(d, [WIRE_X + 3.4, 0.35, z], [0.7, 0.35, 0.8], 0, { seed: k + 0.8 });
+  /** the street's own power line: leaning concrete poles, a transformer on its platform, and far too many cables. One of them is live */
+  const POLE = WIRE_X + 3.9;
+  const posts = () => once('posts', (d, drums) => {
+    for (let k = -8; k < 24; k++) {
+      const z = 7 - k*46, lean = 0.05*(hash(k + 60) - 0.4), near = k > -3 && k < 7, top = [WIRE_X + 0.45, 10.9, z + 0.4*(hash(k + 61) - 0.5)];
+      bar(d, [POLE, 0, z + lean*20], [POLE - 0.35, 11.6, z - lean*20], 0.17, 5, { seed: k, e: [1.25, 1.22, 1.15, 1] });
+      bar(d, [POLE, 10.6, z], [WIRE_X - 0.5, 10.75, z], 0.07); bar(d, [POLE + 0.9, 9.75, z], [WIRE_X - 0.2, 9.80, z], 0.06); bar(d, [POLE - 0.1, 8.6, z], [WIRE_X + 1.2, 10.6, z], 0.04);
+      box(drums, [WIRE_X, 9.42, z], [0.07, 0.26, 0.07], 5, { seed: k, e: [1.2, 0.7, 0.5, 1] });
+      box(d, [POLE, 0.3, z + lean*20], [0.42, 0.3, 0.42], 5, { seed: k + 0.8, e: [1.2, 1.2, 1.15, 1] });
+      if (!near) continue;
+      for (let i = 0; i < 5; i++) box(drums, [WIRE_X + 0.8 + i*0.62, 10.92, z], [0.05, 0.13, 0.05], 5, { seed: i, e: [1.4, 1.3, 1.2, 1] });
+      if (k < 6) for (let i = 0; i < 9; i++) slack(d, [WIRE_X + 0.8 + (i % 5)*0.62, i < 5 ? 11.0 : 9.75, z], [WIRE_X + 0.8 + ((i*2) % 5)*0.62, i < 5 ? 11.0 : 9.75, z - 46], 0.7 + 1.5*hash(k*9 + i), (0.018 + 0.014*hash(i + k))*(1 + Math.max(0, k)*0.5), 7);
+      for (let i = 0; i < 7; i++) { const s = i % 3 ? 1 : -1, y = 6.5 + 7*hash(k*7 + i); slack(d, [POLE - 0.3, 9.4 + 1.4*hash(i + k), z], [s*14.9, y, z + 26*(hash(k*5 + i) - 0.5)], 0.4 + 1.1*hash(i*3 + k), 0.020*(1 + Math.max(0, k)*0.5), 6); }              // to every house, on both sides
+      for (let i = 0; i < 5; i++) box(drums, [POLE - 0.25, 8.0 + 0.22*i, z + 0.2], [0.30 + 0.14*hash(i + k*3), 0.035, 0.30], 5, { seed: i, pitch: 1.2 + 0.4*hash(i), yaw: 0.5*i, e: [0.14, 0.14, 0.15, 1] });      // coils of what was left over
+      if (k % 3 === 1) {                                       // the transformer
+        for (const a of [0, 2.6]) bar(d, [POLE + 0.7 + a, 0, z - 2.2], [POLE + 0.7 + a, 8.2, z - 2.2], 0.15, 5, { e: [1.2, 1.2, 1.15, 1] });
+        box(d, [POLE + 2.0, 3.6, z - 2.2], [1.7, 0.09, 0.7], 2, { seed: k }); box(d, [POLE + 2.0, 4.6, z - 2.2], [0.75, 0.85, 0.5], 6, { seed: k, e: [0.75, 0.85, 0.85, 1] });
+        for (let i = 0; i < 3; i++) { box(drums, [POLE + 1.5 + i*0.5, 5.65, z - 2.2], [0.09, 0.26, 0.09], 5, { seed: i, e: [1.4, 0.8, 0.5, 1] }); bar(d, [POLE + 1.5 + i*0.5, 5.9, z - 2.2], [WIRE_X + 1.4 + i*0.62, 10.8, z], 0.018, 5, { e: [0.12, 0.12, 0.13, 1] }); }
+        box(d, [POLE + 2.0, 7.6, z - 2.2], [1.6, 0.06, 0.06], 2, { seed: k });
+      }
     }
   });
   const sag = (x, z0, z1, deep) => { const l = [], n = 12, f = k => WIRE_Y - deep*4*k*(1 - k); for (let i = 0; i < n; i++) l.push([[x, f(i/n), lerp(z0, z1, i/n)], [x, f((i + 1)/n), lerp(z0, z1, (i + 1)/n)]]); return l; };
   /** the wire down the street, hanging from post to post */
   function streetWire(cam, o, colour, k, pulse) {
     const d = [];
-    for (let i = -2; i < 24; i++) for (const [a, b] of sag(WIRE_X, 7 - i*46, 7 - (i + 1)*46, 0.10)) d.push(...a, ...b, ...colour, k, 0.035, 0);
+    for (let i = -9; i < 24; i++) for (const [a, b] of sag(WIRE_X, 7 - i*46, 7 - (i + 1)*46, 0.10)) d.push(...a, ...b, ...colour, k, 0.035, 0);
     d.push(WIRE_X, WIRE_Y, 7 - 24*46, WIRE_X, WIRE_Y, MONOLITH - 100, ...colour, k, 0.035, 0);
     Sets.wire(cam, d, o, pulse);
   }
   /** green weather, far away only */
-  const weather = (S, k = 1, box_ = [-260, 260, -900, -260], o = {}) => Sets.rain(S.cam, { time: S.T, cols: Math.round(420*k), rows: 26, box: box_, top: 190, bottom: 2, size: 3.4, speed: 16, ink: INK, head: PALE,
+  const weather = (S, k = 1, box_ = [-260, 260, -900, -260], o = {}) => Sets.rain(S.cam, { time: S.T, cols: Math.round(420*k), rows: 26, box: box_.map((v, i) => i > 1 ? v + Math.min(0, S.cam.eye[2]) : v), top: 190, bottom: 2, size: 3.4, speed: 16, ink: INK, head: PALE,
     bright: 0.30*Math.min(1, k)*(S.stopped ? 1.6 : 1), focus: 420, aperture: 0, fog: 0.0016, ...o });
 
   /** the street, as seen by S.cam: o is the air and the light (see Sets.boxes); extra(cam) draws what else stands in it */
-  function street(S, o, { extra, wire = [mul(GLOW, 0.8), 1, {}], rain = 1, posts: up = true } = {}) {
-    Sets.mirror(S, 0, cam => { Sets.sky(cam, o); Sets.boxes(cam, city(), o); if (up) Sets.boxes(cam, posts(), o); extra?.(cam, true); if (wire) streetWire(cam, o, ...wire); });
-    Sets.sky(S.cam, o);
-    Sets.boxes(S.cam, city(), o);
-    if (up) Sets.boxes(S.cam, posts(), o);
+  function street(S, o, { extra, wire = [mul(GLOW, 0.8), 1, {}], rain = 1, posts: up = true, sky = true } = {}) {
+    Sets.mirror(S, 0, cam => { if (S.cam.eye[1] > 60) return;                          // from high up the wet road mirrors nothing we can see
+      Sets.sky(cam, o); Sets.boxes(cam, city(), o); Sets.boxes(cam, town(), o); if (up) Sets.boxes(cam, posts(), o); extra?.(cam, true); if (wire) streetWire(cam, o, ...wire); });
+    if (sky) Sets.sky(S.cam, o);
+    Sets.boxes(S.cam, town(), o); const low = S.cam.eye[1] < 200;                             // from higher than this a railing is less than a pixel
+    if (low) { Sets.boxes(S.cam, trim(), o); Sets.boxes(S.cam, clutter(), o); } if (up) Sets.boxes(S.cam, posts(), o);
+    Sets.boxes(S.cam, city(), o); Sets.boxes(S.cam, roofs(), { ...o, far: S.cam.eye[1] > 60 });
+    if (low) Sets.trees(S.cam, TREES.flat(), o);
     Sets.ground(S.cam, { ...o, road: [9.2, 5.75, 0, 0] });
     if (rain) weather(S, rain);
     extra?.(S.cam, false);
@@ -89,8 +212,8 @@ window.WorldSteps = function (W, Sets) {
   function title(S, t) {
     const run = Math.pow(clamp((t - 0.25)/4.4), 2.1), front = lerp(40, -1320, run), dawn = ramp(t, 1.0, 5.2), rise = ease((t - 1.6)/4.2);
     S.camera([FIRST.eye[0], FIRST.eye[1], FIRST.eye[2] - 3.5*rise], [FIRST.look[0], lerp(4.5, FIRST.look[1], rise), FIRST.look[2]], 58, { shx: FIRST.shx });
-    const level = reel(S.T), o = { haze: mul([0.32, 0.55, 0.44], 0.03 + 0.97*dawn), fog: 0.0017, thin: 0.0036, spread: 26, floor: 0.07, sun: [0.02, 0.03, -1],
-      amb: mul([0.15, 0.20, 0.185], 0.15 + 0.85*dawn), screen: mul(GLOW, 1.25*level), street: mul(GLOW, 1.0*level*dawn), front, flash: 1, vary: 0.62, time: S.T, play: 1, glass: 0.4 };
+    const level = reel(S.T), o = { haze: mul([0.40, 0.69, 0.55], 0.03 + 0.97*dawn), fog: 0.0019, thin: 0.0036, spread: 20, floor: 0.12, sun: [0.02, 0.03, -1],
+      amb: mul([0.15, 0.20, 0.185], 0.15 + 0.85*dawn), screen: mul(GLOW, 1.45*level), street: mul(GLOW, 1.4*level*dawn), front, flash: 1, vary: 0.62, time: S.T, play: 1, glass: 0.4 };
     S.lamp([WIRE_X, WIRE_Y - 0.5, Math.max(front, -400)], 9, GLOW, 2.2*(t > 0.25 ? 1 : 0)*(1 - ramp(t, 3.6, 4.6)));
     street(S, o, { rain: dawn, wire: [mul(GLOW, 0.85), 1, { at: -front, k: 5*(run < 1 ? 1 : 0), tail: 0.05, lights: 1 }] });
     S.name('eyes', [WIRE_X, WIRE_Y, -60]);
@@ -100,12 +223,22 @@ window.WorldSteps = function (W, Sets) {
   /* ---------- Meera's tower: 16 windows across, 17 up. One of them is hers ---------- */
   const HER = { seed: 777, i: 10, j: 9, w: 3.2, h: 3.4, base: 9 };          // the window, its cell, and how high the first row stands
   const TW = 16*HER.w/2, TH = 17*HER.h/2, HX = (HER.i + 0.5)*HER.w - TW, HY = HER.base + HER.j*HER.h;   // the front of the tower is z = 0; HX, HY is the foot of her window
-  const herTower = () => once('her', d => {
+  const herTower = () => once('her', (d, drums) => {
     box(d, [0, HER.base + TH, -14], [TW, TH, 14], 1, { seed: HER.seed, cell: [HER.w, HER.h], e: [1, 1, 1, 0.95] });
     box(d, [0, HER.base/2 - 0.2, -14], [TW - 2, HER.base/2 - 0.2, 12], 0, { seed: 5 });
     for (let k = 0; k < 5; k++) box(d, [-TW + 1 + k*(2*TW - 2)/4, HER.base/2, -1.6], [0.9, HER.base/2, 1.4], 0, { seed: k + 30 });
     for (const s of [-1, 1]) box(d, [s*(TW + 1.8), HER.base + TH + 1.5, -9], [1.8, HER.base + TH + 1.5, 7], 0, { seed: s + 40 });
     box(d, [0, HER.base + 2*TH + 0.7, -14], [TW + 0.5, 0.7, 14.5], 0, { seed: 44 });
+    for (let j = 0; j < 17; j++) for (let i = 0; i < 16; i++) {  // every window has its sunshade; many have a cage, a box, a line of washing
+      const x = (i + 0.5)*HER.w - TW, y = HER.base + j*HER.h, id = i*31 + j*7 + 6000, hers = i === HER.i && j === HER.j, by = Math.abs(i - HER.i) < 2 && j === HER.j;
+      box(d, [x, y + 3.06, 0.34], [1.30, 0.045, 0.36], 0, { seed: id });
+      if (hers) continue;
+      if (hash(id) > 0.70) box(d, [x + 0.62, y + 0.33, 0.30], [0.46, 0.29, 0.30], 5, { seed: id, e: [1.7, 1.7, 1.6, 1] });
+      if (hash(id + 1) > 0.60) { for (let b = 0; b < 6; b++) box(d, [x - 1.02 + b*0.408, y + 1.80, 0.05], [0.014, 1.13, 0.014], 2, { seed: id }); for (const b of [1.25, 2.0]) box(d, [x, y + b, 0.05], [1.06, 0.014, 0.014], 2, { seed: id }); }
+      if (!by && hash(id + 2) > 0.76) washing(d, [x - 1.25, y + 0.66, 0.62], [x + 1.25, y + 0.66, 0.62], id, false);
+      if (hash(id + 3) > 0.82) { box(drums, [x - 0.8, y + 0.82, 0.12], [0.13, 0.13, 0.13], 5, { seed: id, e: [1.5, 0.75, 0.5, 1] }); }
+    }
+    for (const a of [-TW + 1.3, HX - HER.w*3]) box(drums, [a, HER.base + TH, 0.16], [0.10, TH, 0.10], 5, { seed: 46, e: [0.9, 0.9, 0.95, 1] });      // rain pipes
   });
   /** her room, really there behind the glass, and Meera in it. phone: how bright its screen is; warm: her lamp */
   function herRoom(S, cam, o, { warm = 1, phone = 0, face = 0, sway = 0 } = {}) {
@@ -118,10 +251,17 @@ window.WorldSteps = function (W, Sets) {
     box(d, [x - 1.05, y + 1.02, -3.7], [0.03, 0.18, 0.03], 2, { seed: 67 });
     light(d, [x - 1.05, y + 1.34, -3.7], [0.17, 0.17, 0.17], [1.0, 0.66, 0.34], 0.85*warm);
     box(d, [x + 0.95, y + 1.95, -4.27], [0.34, 0.44, 0.02], 2, { seed: 68 });                       // a picture on the wall, too dark to read
-    for (const [k, w] of [[-0.62, 0.05], [0.0, 0.06], [0.62, 0.05]]) box(d, [x + k*HER.w*0.50, y + 1.80, -0.42], [w*0.45, 1.15, 0.03], 2, { seed: 69 + k });   // the frame of the window
+    for (const [k, w] of [[-0.62, 0.05], [-0.06, 0.05], [0.62, 0.05]]) box(d, [x + k*HER.w*0.50, y + 1.80, -0.42], [w*0.45, 1.15, 0.03], 2, { seed: 69 + k });   // the frame of the window
+    for (const b of [-0.80, -0.62, -0.44, 0.86]) box(d, [x + b, y + 1.80, -0.36], [0.010, 1.15, 0.010], 2, { seed: 71 }); for (const b of [0.98, 1.18, 2.66]) box(d, [x, y + b, -0.36], [1.06, 0.009, 0.009], 2, { seed: 72 });      // the grille
+    const pots = [], fan = S.L*0.9;                              // on the sill a steel tumbler and a tulsi in its pot; on the ceiling a fan that hardly turns
+    box(pots, [x - 0.62, y + 0.80, -0.20], [0.052, 0.085, 0.052], 2, { seed: 73 }); box(pots, [x + 0.80, y + 0.83, -0.18], [0.12, 0.115, 0.12], 5, { seed: 74, e: [1.9, 0.85, 0.5, 1] }); box(pots, [x + 0.80, y + 0.95, -0.18], [0.14, 0.022, 0.14], 5, { seed: 74, e: [1.9, 0.85, 0.5, 1] });
+    for (let i = 0; i < 34; i++) { const a = hash(i + 7400)*6.283, h = hash(i + 7440), r = 0.05 + 0.15*Math.sin(Math.PI*Math.min(1, 0.25 + h*0.75))*hash(i + 7480); box(d, [x + 0.80 + Math.cos(a)*r, y + 1.0 + 0.36*h, -0.18 + Math.sin(a)*r*0.8], [0.034, 0.010, 0.020], 5, { seed: 75, yaw: a, pitch: 0.5*(h - 0.5), e: [0.55, 1.5, 0.55, 1.2] }); }
+    box(d, [x + 0.80, y + 1.08, -0.18], [0.006, 0.13, 0.006], 5, { seed: 75, e: [0.6, 0.6, 0.3, 1] });
+    box(d, [x + 0.15, y + 2.98, -2.4], [0.02, 0.26, 0.02], 2, { seed: 76 }); box(pots, [x + 0.15, y + 2.70, -2.4], [0.12, 0.05, 0.12], 5, { seed: 76, e: [1.3, 1.2, 1.0, 1] });
+    for (let i = 0; i < 3; i++) { const a = fan + i*2.0944; box(d, [x + 0.15 + Math.sin(a)*0.42, y + 2.70, -2.4 + Math.cos(a)*0.42], [0.07, 0.008, 0.34], 5, { seed: 77, yaw: a, e: [1.3, 1.2, 1.0, 1] }); }
     const tall = 1.72, her = [x + 0.32 + sway, y + 0.04, -0.95], at = [her[0] + 0.121*tall, her[1] + 0.715*tall, her[2] + 0.03];
     if (phone > 0) box(d, at, [0.047, 0.098, 0.006], 10, { e: [...mul([0.82, 1.0, 0.90], 1.5*phone), 1], yaw: 0 });
-    Sets.boxes(cam, d, { ...o, amb: [0.03, 0.03, 0.03], street: [0, 0, 0], her: null, fog: 0, play: 0 });
+    Sets.boxes(cam, d, { ...o, amb: [0.03, 0.03, 0.03], street: [0, 0, 0], her: null, fog: 0, play: 0 }); Sets.boxes(cam, pots, { ...o, amb: [0.03, 0.03, 0.03], street: [0, 0, 0], her: null, fog: 0, play: 0, drums: true });
     Sets.people(cam, [...her, tall, 16, 0.75*phone, 1], { side: [-1, 0.12], light: mul(WARM, 0.42*warm), rim: [0.70, 1.0, 0.84] });
     if (phone > 0) { const e = []; box(e, at, [0.047, 0.098, 0.010], 10, { e: [...mul([0.82, 1.0, 0.90], 1.5*phone), 1] }); Sets.boxes(cam, e, { ...o, fog: 0 }); }
     Sets.glows(cam, [x - 1.05, y + 1.34, -3.6, ...WARM, 0.12*warm, 0.34, ...at.slice(0, 2), at[2] + 0.02, ...GLOW, 0.16*phone, 0.16]);
@@ -133,15 +273,20 @@ window.WorldSteps = function (W, Sets) {
   };
   /** the wire that comes along the front of her tower and ends at her sill; the main wire goes on below */
   const herWire = () => {
-    const d = [], y = HY + 0.10, z = 0.42;                       // held by a bracket at every third window
+    const d = [], y = HY + 0.10, z = 0.74;                       // held by a bracket at every third window
     for (let i = 0; i < 160; i++) { const a = -80 + i, b = a + 1, f = x => { const k = (((x - HX)/9.6 % 1) + 1) % 1; return y - 0.35*k*(1 - k); }; d.push(a, f(a), z, b, f(b), z, ...mul(GLOW, 0.8), 1, 0.022, 0); }
     return d;
   };
 
+  /** the frame she sits in when the card is beside her: cases.6 ends on it, and ruko.2 comes back to exactly this */
+  const BESIDE = { eye: [HX - 0.15, HY + 2.35, 8.7], look: [HX - 0.02, HY + 1.92, 0], shx: 0.73, hush: { x: 0.45, y: 0.16, w: 0.235, h: 0.66 } };
+  const beside = (S, on) => { S.name('card', framed(S, 0.60, 0.5, 8)); S.post.hush = { ...BESIDE.hush, a: on }; };
+
   /* ---------- cases.6: one window among hundreds, and then all of them ---------- */
   function reelRoom(S, t) {
-    const near = ease((t - 0.1)/3.3), away = ease((t - 4.35)/2.4), dist = lerp(lerp(74, 7.0, near), 13.6, away), up = lerp(lerp(-15, 0.2, near), 1.6, away);
-    S.camera([HX + lerp(-9, 0.6, near), HY + 1.75 + up, dist], [HX + lerp(lerp(-2, 0.05, near), -0.4, away), HY + 1.75 + lerp(lerp(3, 0, near), 0.3, away), 0], 40, { shx: 0.46 });
+    const near = ease((t - 0.1)/3.3), away = ease((t - 4.35)/2.4);
+    const cam = lerp3(lerp3([HX - 9, HY + 1.75 - 15, 74], [HX + 0.6, HY + 1.95, 7.0], near), BESIDE.eye, away), look = lerp3(lerp3([HX - 2, HY + 4.75, 0], [HX + 0.05, HY + 1.75, 0], near), BESIDE.look, away);
+    S.camera(cam, look, 40, { shx: lerp(0.46, BESIDE.shx, away) });
     const level = reel(S.T), wake = ramp(t, 0.0, 0.7), all = ramp(t, 4.35, 5.4), phone = ramp(t, 0.5, 0.9)*level;
     const o = { haze: mul([0.055, 0.095, 0.078], wake), fog: 0.0026, thin: 0.004, spread: 3, floor: 0.35, sun: [-0.5, 0.05, -1], amb: mul([0.26, 0.31, 0.30], wake), screen: mul(GLOW, level*wake*lerp(0.42, 1.0, all)),
       street: mul(GLOW, 0.35*level*all), keyC: mul([0.32, 0.42, 0.39], wake), key: [-0.7, 0.55, 0.45], her: [HER.seed, HER.i, HER.j, 2], herC: [1.0, 0.62, 0.27], occ: lerp(0.62, 0.97, all), play: all, time: t };
@@ -152,7 +297,7 @@ window.WorldSteps = function (W, Sets) {
     const at = herRoom(S, S.cam, o, { warm: wake, phone, sway: 0.012*Math.sin(S.L*0.9) });
     Sets.wire(S.cam, herWire(), o, { along: [1, 0, 0], at: -70 + (t*26) % 160, k: 1.6, tail: 0.10 });
     S.name('meera', [HX - 0.2, HY + 0.05, 0.5]);
-    S.name('phone', at);
+    S.name('phone', at); beside(S, 0.8*ramp(t, 4.4, 6.0));
     S.post.vig = 0.62;
   }
   /** its neighbours, all the same */
@@ -287,8 +432,8 @@ window.WorldSteps = function (W, Sets) {
     box(d, [0, 7.34, -15], [5.35, 3.5, 0.18], 16, { seed: 330, e: [...mul(GLOW, 1.0*on), 1] });
     light(d, [7.32, 9.76, -14.6], [0.20, 0.26, 0.16], lerp3([0.05, 0.012, 0.012], [1.0, 0.10, 0.06], alarm), 1);
     chair(d, -1.55, 5.2, 0.75 + 1.9*(1 - Math.exp(-t*0.34)), 331);          // its back to us, still turning from whoever left it
-    const o = { haze: lerp3(mul(GLOW, 0.05*on), [0.09, 0.012, 0.01], alarm*0.7), fog: 0.009, thin: 0.02, spread: 3, floor: 0.5, sun: [0, 0.1, -1], amb: mul([0.13, 0.17, 0.16], wake), street: mul(GLOW, 0.10*on), time: t };
-    S.lamp([0, 6.6, -11.5], 8, GLOW, 1.1*on); S.lamp([-3.6, 3.2, 5.0], 2.4, GLOW, 2.6*on); S.lamp([7.32, 9.5, -13.2], 7, [1.0, 0.05, 0.03], 2.3*alarm);
+    const o = { haze: lerp3(mul(GLOW, 0.085*on), [0.09, 0.012, 0.01], alarm*0.7), fog: 0.009, thin: 0.02, spread: 3, floor: 0.5, sun: [0, 0.1, -1], amb: mul([0.23, 0.29, 0.27], wake), street: mul(GLOW, 0.16*on), time: t };
+    S.lamp([0, 6.6, -10.5], 11, GLOW, 1.7*on); S.lamp([-3.6, 3.2, 5.0], 2.8, GLOW, 3.4*on); S.lamp([7.32, 9.5, -13.2], 7, [1.0, 0.05, 0.03], 2.3*alarm);
     place(S, o, cam => { Sets.boxes(cam, watch(), o); Sets.boxes(cam, d, o); }, { wire: [crossing(11.7, -13.8, 40, 8), { along: [1, 0, 0], at: -30 + (t*17) % 75, k: 1.8, tail: 0.14 }], lights: cam => Sets.glows(cam, [7.32, 9.76, -14.3, ...RED, 0.55*alarm, 0.55]), wet: 0.15 });
     S.name('review', [0, 8.1, -14.7]);
     S.post.vig = 0.55;
@@ -325,13 +470,13 @@ window.WorldSteps = function (W, Sets) {
     OPEN.forEach((_, k) => { for (const s of [-1, 1]) box(doors, [B - 0.42 - k*1.0, 4.2, s*(1.02 + 1.95*opened[k])], [0.40, 3.5, 1.0], k % 2 ? 2 : 0, { seed: 460 + k + s*0.2 }); });
     const free = opened[3], spill = opened[0]*0.12 + opened[1]*0.2 + opened[2]*0.3 + opened[3]*0.6;
     const walk = lerp(1.0, 210, Math.pow(gone, 1.7)), spot = [walk, 5.2, 0], G = [], L = [], net = ramp(t, 7.2, 8.6);
-    const o = { haze: mul(GLOW, 0.040 + 0.03*spill), fog: 0.0038, thin: 0.012, spread: 3, floor: 0.35, sun: [1, 0.02, -0.4], amb: mul([0.17, 0.21, 0.20], ramp(t, 0, 0.9)), keyC: mul([0.10, 0.13, 0.125], ramp(t, 0, 0.9)), key: [0.2, 0.9, 0.35], time: t };
+    const o = { haze: mul(GLOW, 0.055 + 0.075*spill), fog: 0.0042, thin: 0.012, spread: 3, floor: 0.35, sun: [1, 0.02, -0.4], amb: mul([0.24, 0.29, 0.275], ramp(t, 0, 0.9)), keyC: mul([0.18, 0.23, 0.22], ramp(t, 0, 0.9)), key: [0.2, 0.9, 0.35], time: t };
     S.lamp([Math.max(1.0, Math.min(walk, 40)), 5.0, 0], 3.4 + 3*free, GLOW, (0.5 + 3.4*spill)*power*(1 - 0.5*ramp(t, 7.6, 8.6)));
     S.lamp([5, 21, 9], 15, [0.72, 0.92, 0.86], 1.5*ramp(t, 0, 0.9)*(1 - 0.75*follow));                  // one cold lamp, high under the roof
     if (spill > 0.01) G.push(...spot, ...PALE, 0.9*Math.min(1, spill*3), 0.24 + 0.2*gone, ...spot, ...GLOW, 0.20*spill, 1.7);
     if (net > 0) {
-      nodes.forEach(([x, y, z, k], i) => G.push(x, y, z, ...(i % 9 ? GLOW : PALE), net*k*(0.55 + 0.15*Math.sin(S.L*0.7 + i)), 0.30 + 0.5*k*k));
-      links.forEach(([q, r], i) => L.push(...q.slice(0, 3), ...r.slice(0, 3), ...INK, 0.42*net*clamp((t - 7.5 - hash(i)*0.8)/0.5), 1.3));
+      nodes.forEach(([x, y, z, k], i) => G.push(x, y, z, ...(i % 9 ? GLOW : PALE), net*k*(0.8 + 0.15*Math.sin(S.L*0.7 + i)), 0.40 + 0.7*k*k));
+      links.forEach(([q, r], i) => L.push(...q.slice(0, 3), ...r.slice(0, 3), ...INK, 0.75*net*clamp((t - 7.5 - hash(i)*0.8)/0.5), 1.3));
     }
     place(S, o, cam => { Sets.boxes(cam, hangar(), o); Sets.boxes(cam, doors, o); }, { wire: [cable([[-60, 9.6, -7], [-24, 9.8, -7], [-B, 10.4, -3]], undefined, 0.8, 0.03, 0.8).concat(cable([[1, 5.2, 0], [B + 1, 5.2, 0], [B + 34, 6.4, -6], [B + 70, 6.6, -12], [240, 7, -60]], undefined, 0.05 + 0.95*free, 0.03, 0.5)), { along: [1, 0, 0], at: walk, k: gone > 0 && gone < 1 ? 3 : 0, tail: 0.06 }],
       lights: cam => { Sets.wire(cam, seams, o); Sets.lines(cam, L); Sets.glows(cam, G); }, wet: 0.05, road: [5, 5, 0, 0] });
@@ -354,7 +499,7 @@ window.WorldSteps = function (W, Sets) {
     const buzz = ramp(t, 0.4, 0.55), d = [], G = [];
     light(d, [4.2, 2.74, -0.5], [0.17, 0.13, 0.17], [1.0, 0.72, 0.42], 1);
     light(d, [0.62, 0.482, -0.02], [0.048, 0.006, 0.098], [0.75, 1.0, 0.88], 0.95*buzz);
-    const o = { haze: [0.062, 0.088, 0.080], fog: 0.012, thin: 0.075, spread: 9, floor: 0.30, sun: [0, 0.03, -1], amb: [0.06, 0.075, 0.075], time: t };
+    const o = { haze: [0.105, 0.150, 0.136], fog: 0.012, thin: 0.075, spread: 9, floor: 0.30, sun: [0, 0.03, -1], amb: [0.06, 0.075, 0.075], time: t };
     S.lamp([4.2, 2.6, -0.3], 3.6, [1.0, 0.66, 0.34], 2.4); S.lamp([0.62, 0.95, 0.05], 0.45, [0.6, 1.0, 0.8], 0.8*buzz);
     G.push(4.2, 2.74, -0.4, ...WARM, 0.13, 0.75, 4.2, 2.3, -0.6, ...WARM, 0.05, 2.6, 0.62, 0.55, 0.0, ...GLOW, 0.22*buzz, 0.10);
     FAR.forEach((p, i) => {
@@ -391,7 +536,7 @@ window.WorldSteps = function (W, Sets) {
   function lookBack(S, t) {
     const up = ease((t - 0.2)/2.6), sent = clamp((t - 2.6)/2.2);
     S.camera([lerp(25, 21, up), lerp(20, 58, up), lerp(9, 36, up)], [lerp(24, 6, up), lerp(18.5, 0, up), lerp(-14, -96, up)], 42, { shx: 0.56, shy: 0.06 });
-    const o = { haze: mul([0.075, 0.125, 0.10], 1), fog: 0.0030, thin: 0.020, spread: 4, floor: 0.45, sun: [0, 0.05, -1], amb: [0.26, 0.32, 0.30], screen: mul(GLOW, 0.32*reel(S.T)), occ: 0.35, vary: 0.8, time: t, her: [777.5, 3, 6, 1], herC: mul(WARM, 1.35) };
+    const o = { haze: [0.13, 0.215, 0.175], fog: 0.0030, thin: 0.020, spread: 4, floor: 0.45, sun: [0, 0.05, -1], amb: [0.42, 0.52, 0.49], screen: mul(GLOW, 0.60*reel(S.T)), occ: 0.45, vary: 0.8, time: t, her: [777.5, 3, 6, 1], herC: mul(WARM, 1.35) };
     const [x, , z] = HOME, win = [x + 1.33, 19.6, z - 0.7], G = [], lit = ramp(t, 0.5, 1.8);
     for (let r = 0; r < 14; r++) for (let c = 0; c < 5; c++) G.push(-15.4 + c*3.2, 1.5, -29.6 - r*3.4, ...GLOW, 0.50*lit*(0.8 + 0.2*Math.sin(t*5 - r*0.55)), 0.42);
     for (let k = 0; k < 8; k++) for (const s of [-1, 1]) G.push(-9 + s*4.6, 3.4, -98.6 - k*4.4, ...SICK, 0.55*lit, 0.5);
@@ -406,22 +551,11 @@ window.WorldSteps = function (W, Sets) {
   }
 
   /* ---------- gap.1: what leaves the windows ---------- */
-  const COINS = 2600;
   function drain(S, t) {
-    const pull = ease((t - 0.2)/5.6), level = reel(S.T), left = ramp(t, 0.8, 5.4);
+    const pull = ease((t - 0.2)/5.6), power = 0.10 + 0.90*ramp(t, 0.6, 3.6), level = reel(S.T), left = ramp(t, 0.8, 5.4);
     S.camera([-6, 62 - 8*pull, 74 - 30*pull], [2, 31 - 4*pull, -190], 52);
-    const o = { haze: [0.19, 0.33, 0.265], fog: 0.0019, thin: 0.0052, spread: 16, floor: 0.10, sun: [0.02, -0.02, -1], amb: [0.13, 0.17, 0.16], screen: mul(GLOW, 1.15*level*(1 - 0.75*left)), street: mul(GLOW, 0.8*level*(1 - 0.7*left)), vary: 0.5, occ: lerp(0.8, 0.30, left), time: S.T };
-    const G = [], k0 = ramp(t, 0.4, 1.8);
-    for (let i = 0; i < COINS; i++) {                          // from a window, out over the street, down to the wire, and away
-      const life = 3.4 + 2.2*hash(i + 11), u = (t/life + hash(i + 5)) % 1, born = t - u*life;
-      if (born < 0.2) continue;
-      const m = TOWERS[Math.floor(hash(i + 1)*TOWERS.length*0.62)], s = Math.sign(m.x), from = [m.x - s*m.w, 12 + hash(i + 2)*m.h*1.7, m.z + (hash(i + 3) - 0.5)*2*m.d];
-      if (m.row) from[0] = s*24;
-      const join = Math.min(1, u/0.55), e = join*join*(3 - 2*join), run = Math.max(0, u - 0.42)/0.58, z = from[2] - 25*e - 640*run*run;
-      const p = [lerp(from[0], WIRE_X, e) + 1.2*(1 - e)*Math.sin(i + u*9), lerp(from[1], WIRE_Y, Math.pow(join, 1.6)) + 10*Math.sin(Math.PI*join)*(1 - join), z];
-      G.push(...p, ...(i % 4 ? GLOW : PALE), k0*0.95*Math.min(1, u*9)*(1 - run*run*0.8), 0.20 + 0.16*hash(i + 8));
-    }
-    street(S, o, { rain: 0.6, wire: [mul(GLOW, 0.9), 1.2, { at: (t*120) % 1100, k: 3, tail: 0.02 }], extra: cam => { if (!cam.flip) Sets.glows(cam, G); } });
+    const o = { haze: [0.21, 0.37, 0.295], fog: 0.0019, thin: 0.0052, spread: 16, floor: 0.10, sun: [0.02, -0.02, -1], amb: [0.13, 0.17, 0.16], screen: mul(GLOW, 1.15*level*(1 - 0.75*left)), street: mul(GLOW, 0.8*level*(1 - 0.7*left)), vary: 0.5, occ: lerp(0.8, 0.30, left), time: S.T };
+    street(S, o, { rain: 0.6, wire: [mul(GLOW, 0.9), 1.2 + power, { at: (t*150) % 1100, k: 3, tail: 0.02 }], extra: cam => cam.flip || Sets.flood(cam, { time: t - 0.2, power, x: WIRE_X, y: WIRE_Y }) });
     S.post.vig = 0.55; S.post.glow = 1.15;
   }
 
@@ -435,10 +569,11 @@ window.WorldSteps = function (W, Sets) {
   const ONE = { i: 3, j: 8 };
   function scale272(S, t) {
     const D = 82.6 + 3.4*(1 - ease(t/3.6)), mid = 9 + TH;      // square on: the face fills x 1015-1785, y 90-960 of the frame
-    S.camera([0, mid, D], [0, mid, 0], 47, { shx: 0.458, shy: 0.028 });
-    const seed0 = (610*0.618) % 1*0.72, gone = ramp(t, 0.6, 1.8), show = ramp(t, 1.5, 2.1), HIGH = pixel(S, 960, 100, D + 32)[1];           // the wire goes behind the tower, over the words
-    const o = { haze: [0.045, 0.070, 0.060], fog: 0.0016, thin: 0.012, spread: 5, floor: 0.5, sun: [0, -0.1, -1], amb: [0.26, 0.31, 0.295], keyC: [0.40, 0.48, 0.45], key: [-0.6, 0.45, 0.65], pane: mul([0.106, 0.148, 0.131], ramp(t, 0.0, 0.6)), screen: mul(GLOW, 1.15*reel(S.T)), occ: 1, off: gone > 0 ? seed0 - 0.01 + 0.30*gone : -1,
-      her: show > 0 ? [610, ONE.i, ONE.j, 1] : null, herC: mul(BONE, 1.7*Math.max(show, 0.001)), play: 0, time: t };
+    const waves = [[0.35, 13], [0.62, 10], [0.89, 6], [1.16, 3], [1.43, 0]], left = waves.reduce((n, [a, r]) => t >= a ? r : n, 17), thud = waves.reduce((n, [a]) => n + kick(t - a, 0.22), 0);     // floor after floor, from the top, until one window is left
+    S.camera([0, mid + thud, D], [0, mid + thud, 0], 47, { shx: 0.458, shy: 0.028 });
+    const show = ramp(t, 1.5, 2.1), HIGH = pixel(S, 960, 100, D + 32)[1];           // the wire goes behind the tower, over the words
+    const o = { haze: [0.045, 0.070, 0.060], fog: 0.0016, thin: 0.012, spread: 5, floor: 0.5, sun: [0, -0.1, -1], amb: [0.26, 0.31, 0.295], keyC: [0.40, 0.48, 0.45], key: [-0.6, 0.45, 0.65], pane: mul([0.106, 0.148, 0.131], ramp(t, 0.0, 0.6)), screen: mul(GLOW, 1.15*reel(S.T)), occ: 1, rows: left,
+      her: [610, ONE.i, ONE.j, 1], herC: lerp3(mul(GLOW, 0.8*reel(S.T)), mul(BONE, 1.7), show), play: 0, time: t };
     const p = [-TW + (ONE.i + 0.5)*HER.w, 9 + (ONE.j + 0.53)*HER.h, 0.3];
     S.lamp([p[0], p[1], 3], 3.6, BONE, 0.42*show);
     const L = [], bar = 0.55*ramp(t, 0.3, 0.9), X = -TW - 2.2;
@@ -452,10 +587,17 @@ window.WorldSteps = function (W, Sets) {
 
   /* ---------- gap.3 to gap.6: four things that should stand on this road ---------- */
   const STAND = i => -13.5 + i*9;
-  const broken = () => once('broken', d => {
-    const x = STAND(0);                                        // 1: a signal that tells no one anything
-    box(d, [x, 3.0, 0], [0.13, 3.0, 0.13], 2, { seed: 700 }); box(d, [x, 0.25, 0], [0.55, 0.25, 0.55], 0, { seed: 701 }); box(d, [x, 6.0, 0.05], [0.72, 1.75, 0.35], 2, { seed: 702 });
-    for (const k of [-1, 0, 1]) { box(d, [x, 6.0 + k*1.08 + 0.42, 0.72], [0.46, 0.05, 0.36], 2, { seed: 703 + k, pitch: 0.12 }); box(d, [x, 6.0 + k*1.08, 0.42], [0.36, 0.36, 0.03], 10, { seed: 706 + k, e: [0, 0, 0, 0] }); }
+  const broken = () => once('broken', (d, drums) => {
+    const x = STAND(0);                                        // 1: the sign that should be lit, and is silent. The largest thing on this road
+    for (let k = 0; k < 6; k++) box(drums, [x, 0.55 + k*0.40, 0], [0.17, 0.20, 0.17], 5, { seed: 700 + k, e: [...(k % 2 ? [0.22, 0.22, 0.23] : [2.2, 2.15, 2.0]), 1] });      // striped, as they all are
+    box(d, [x, 0.22, 0], [0.70, 0.22, 0.70], 0, { seed: 701 }); box(d, [x, 5.05, -0.02], [1.30, 2.62, 0.06], 2, { seed: 702 }); box(d, [x, 5.05, 0.28], [0.92, 2.35, 0.30], 5, { seed: 703, e: [0.42, 0.44, 0.45, 1] });
+    for (const a of [-1.30, 1.30]) box(d, [x + a, 5.05, 0.0], [0.05, 2.62, 0.10], 5, { seed: 704, e: [1.1, 1.08, 1.0, 1] }); for (const a of [-2.62, 2.62]) box(d, [x, 5.05 + a, 0.0], [1.35, 0.05, 0.10], 5, { seed: 705, e: [1.1, 1.08, 1.0, 1] });
+    for (const k of [-1, 0, 1]) {
+      const y = 5.05 + k*1.52; box(drums, [x, y, 0.62], [0.66, 0.06, 0.66], 2, { seed: 706 + k, pitch: Math.PI/2 }); box(drums, [x, y, 0.69], [0.55, 0.05, 0.55], 5, { seed: 707 + k, pitch: Math.PI/2, e: k < 0 ? [0.05, 0.24, 0.15, 1] : k > 0 ? [0.20, 0.05, 0.04, 1] : [0.22, 0.15, 0.05, 1] });
+      for (let q = 0; q < 16; q++) { const a = -0.18 + (q + 0.5)*0.2188, deep = 0.30 + 0.26*Math.sin(Math.max(0, Math.min(Math.PI, a))); box(d, [x + Math.cos(a)*0.69, y + Math.sin(a)*0.69, 0.66 + deep], [deep, 0.022, 0.082], 5, { seed: 708, yaw: Math.PI/2, pitch: Math.atan2(-Math.cos(a), -Math.sin(a)), e: [0.50, 0.52, 0.53, 1] }); }      // a curved hood over each unlit glass
+      if (k < 0) for (const [ax, ay, bx, by] of [[-0.05, 0.06, 0.42, 0.30], [-0.05, 0.06, -0.38, 0.33], [-0.05, 0.06, -0.12, -0.50], [-0.05, 0.06, 0.33, -0.36], [-0.05, 0.06, -0.50, -0.14], [0.18, 0.18, 0.16, -0.13], [-0.21, 0.20, -0.30, -0.02], [-0.09, -0.22, 0.13, -0.13]]) bar(d, [x + ax, y + ay, 0.755], [x + bx, y + by, 0.755], 0.009, 5, { e: [3.6, 4.2, 4.0, 1] });       // the green one is cracked
+    }
+    slack(d, [x + 0.9, 7.5, 0.1], [x + 3.4, 7.95, -2.4], 1.3, 0.030, 8); slack(d, [x - 0.5, 2.75, 0.3], [x - 0.75, 0.75, 0.45], -0.10, 0.022, 4);          // the feed that no longer feeds it
     const f = STAND(1);                                        // 2: shelves for reports, with no reports, and a clock that cannot say when
     for (const a of [-1, 0, 1]) box(d, [f + a*2.7, 2.5, -0.6], [0.08, 2.5, 0.9], 2, { seed: 710 + a });
     for (let r = 0; r < 6; r++) box(d, [f, 0.12 + r*0.95, -0.6], [2.75, 0.05, 0.9], 2, { seed: 714 + r });
@@ -471,10 +613,10 @@ window.WorldSteps = function (W, Sets) {
     for (let k = -7; k < 8; k++) { box(d, [k*9, 4.1, -3.4], [0.12, 4.1, 0.16], 2, { seed: 870 + k }); box(d, [k*9, 8.0, -3.0], [0.07, 0.07, 0.6], 2, { seed: 880 + k }); }
   });
   function breaks(S, t, n) {
-    const view = [[STAND(0) - 1.5, 18.5], [STAND(0) + 1, 18.0], [STAND(1) + 0.6, 18.0], [STAND(2) + 0.4, 18.0], [0, 22.8]], from = view[n], to = view[n + 1], m = ease(t/2.0), back = n === 3 ? ease((t - 1.9)/2.2) : 0;
+    const view = [[STAND(0) - 1.5, 18.5], [STAND(0) + 1, 17.0], [STAND(1) + 0.6, 18.0], [STAND(2) + 0.4, 18.0], [0, 22.8]], from = view[n], to = view[n + 1], m = ease(t/2.0), back = n === 3 ? ease((t - 1.9)/2.2) : 0;
     const spot3 = [STAND(3) - 1.5, 18.0], a = n === 3 ? [lerp(lerp(from[0], spot3[0], m), 0, back), lerp(lerp(from[1], spot3[1], m), to[1], back)] : [lerp(from[0], to[0], m), lerp(from[1], to[1], m)];
     S.camera([a[0], 2.7, a[1]], [a[0], 3.7, 0], 43, { shy: -0.10 });
-    const shown = i => i < n ? 1 : i === n ? ramp(t, 0.9, 1.7) : 0, o = { haze: [0.055, 0.090, 0.075], fog: 0.0075, thin: 0.030, spread: 2, floor: 0.6, sun: [0, 0, -1], amb: [0.10, 0.125, 0.12], keyC: [0, 0, 0], screen: mul(GLOW, 0.34*reel(S.T)), occ: 0.38, vary: 0.7, time: t };
+    const shown = i => i < n ? 1 : i === n ? ramp(t, 0.9, 1.7) : 0, o = { haze: [0.075, 0.122, 0.102], fog: 0.0075, thin: 0.030, spread: 2, floor: 0.6, sun: [0, 0, -1], amb: [0.10, 0.125, 0.12], keyC: [0, 0, 0], screen: mul(GLOW, 0.34*reel(S.T)), occ: 0.38, vary: 0.7, time: t };
     // the light comes to each as we do; what we have passed stays, dimmer
     const cold = [0.70, 0.95, 0.86], here = STAND(n), wide = back;
     S.lamp([lerp(here + 2.2, -9.5, wide), 8.2, 4.6], lerp(5.2, 9.5, wide), cold, Math.max(7.0*shown(n)*(1 - wide), 3.2*wide));
@@ -490,6 +632,13 @@ window.WorldSteps = function (W, Sets) {
     for (let i = 0; i <= n; i++) S.name('hole' + (i + 1), [STAND(i), 0.2, 1.2]);
     S.name('hole', [here, 3, 0]);
     S.post.vig = 0.55;
+  }
+
+  /** something heavy lands: the picture jumps by kick(seconds since), and dust rolls out along the ground */
+  const kick = (age, k = 0.12) => age > 0 ? k*Math.exp(-age*7)*Math.cos(age*38) : 0;
+  function dust(D, x, z, age, tone, { n = 60, wide = 6, k = 0.05 } = {}) {
+    if (age <= 0 || age > 5) return;
+    for (let i = 0; i < n; i++) { const a = hash(i)*6.283, far = 1 - Math.exp(-age*2), r = wide*(0.3 + far*(0.2 + hash(i + 70))); D.push(x + Math.cos(a)*r*1.2, 0.2 + (1 - Math.exp(-age*1.4))*wide*0.38*hash(i + 20)**2, z + Math.abs(Math.sin(a))*r*0.6, ...tone, k*Math.exp(-age*0.9)*hash(i + 8), wide*(0.10 + 0.18*hash(i + 33))); }
   }
 
   /* ---------- the breaker: the one thing in this city made to stop it ---------- */
@@ -512,16 +661,23 @@ window.WorldSteps = function (W, Sets) {
 
   /* ---------- ruko.1: faster, and faster, and then nothing ---------- */
   function stop(S, t) {
-    const T = Math.min(t, 3.2), rush = Math.pow(clamp(T/3.2), 2.2), off = ramp(t, 4.1, 5.0);
-    if (t < 5.05) {
-      S.camera([FIRST.eye[0] + 5.5*rush, FIRST.eye[1] + 1.2*rush, FIRST.eye[2] - 8 - 95*rush], [lerp(FIRST.look[0], 4.4, rush), 20 + 2*rush, -60 - 95*rush], 58 + 8*rush, { shx: 0.30*(1 - rush) });
-      const phase = 1.2*T + 0.42*T*T, level = 0.60 + 0.70*Math.abs(Math.sin(phase*2.2)), lit = 1 - off;     // one heartbeat for every window, quicker and quicker, but never three a second
-      const o = { haze: mul([0.32, 0.55, 0.44], (0.75 + 0.35*rush)*lit), fog: 0.0017, thin: 0.0036, spread: 26, floor: 0.07, sun: [0.02, 0.03, -1], amb: mul([0.15, 0.20, 0.185], lit*lit), screen: mul(GLOW, 1.35*level), street: mul(GLOW, 1.1*level*lit), off: off > 0 ? off*1.02 : -1, vary: 0.45, play: 1, time: T, glass: 0.4 };
-      const run = (T*60 + 380*rush*T) % 420;
-      street(S, o, { rain: lit, wire: [mul(GLOW, 0.85*lit), 1 + rush, { at: run - 40, k: 6*lit, tail: 0.03 }] });
+    if (t < 8.45) {
+      const T = Math.min(t, 6.4), u = T/6.4, off = ramp(t, 7.0, 7.7), lit = 1 - off, going = t < 6.4, Z = 30 - 1010*Math.pow(u, 2.7), fast = Math.pow(u, 1.7), lean = ramp(u, 0.12, 1), shake = 0.10*fast;
+      const eye = [lerp(-5.5, 1.6, ramp(u, 0, 0.8)) + shake*Math.sin(T*31), lerp(2.4, 6.4, ramp(u, 0.1, 1)) + shake*Math.sin(T*37 + 1), Z];
+      S.camera(eye, [eye[0] + lerp(0.3, 1.0, u), eye[1] + lerp(22.6, 27, u), Z - 96], lerp(58, 82, fast), { shx: 0.30*(1 - ramp(u, 0, 0.7)), roll: 0.17*Math.pow(u, 2.2) });
+      // one heartbeat. At first every tower keeps its own time; then they fall into step. It quickens, but stays under two beats a second
+      const beat = 0.55*T + 0.085*T*T, o = { haze: mul([0.34, 0.58, 0.46], (0.85 + 0.35*u)*lit), fog: 0.0017, thin: 0.0036, spread: 22, floor: 0.09, sun: [0.02, 0.03, -1], amb: mul([0.17, 0.225, 0.205], lit*lit), screen: mul(GLOW, 1.45), street: mul(GLOW, 1.15*lit), off: off > 0 ? off*1.02 : -1, vary: 0.35, occ: 0.86, play: 1, time: T, glass: 0.4,
+        lean: 11.5*lean, beat: [beat, 0.62, ramp(T, 1.0, 3.4)] };
+      // from "flood" the one wire is two, then four, then everywhere
+      const more = [[], [], []];
+      for (let i = 0; i < 27; i++) { const on = ramp(T, 2.4 + 3.4*Math.pow(i/27, 0.6), 2.7 + 3.4*Math.pow(i/27, 0.6)); if (on <= 0) continue;
+        const a = -0.35 + 3.8*hash(i + 5000), r = 8 + 9*hash(i + 5040), x = Math.cos(a)*r*1.05, y = 11 + Math.sin(a)*r*0.9 + 5*hash(i + 5080); more[i % 3].push(x, y, 60, x, y, lerp(60, MONOLITH + 60, on), ...mul(GLOW, 0.75), 0.9*lit, 0.030, 0); }
+      const near = -Z, pulse = n => ({ at: near + 420*((beat*1.6 + n*0.37) % 1) - 20, k: 5*lit, tail: 0.02 });
+      street(S, o, { rain: lit, wire: [mul(GLOW, 0.95*lit), 1 + u, pulse(0)], extra: cam => more.forEach((d, n) => Sets.wire(cam, d, o, pulse(n + 1))) });
+      if (going) { const p = S.cam.vp, far = [5.2, 9, MONOLITH], w = p[3]*far[0] + p[7]*far[1] + p[11]*far[2] + p[15]; S.post.rush = [0.5 + 0.5*(p[0]*far[0] + p[4]*far[1] + p[8]*far[2] + p[12])/w, 0.5 + 0.5*(p[1]*far[0] + p[5]*far[1] + p[9]*far[2] + p[13])/w, 0.10*Math.pow(u, 3)]; }
       S.name('mouth', [0, 1.1, 1.2]);
     } else {                                                   // in the dark, the switch. It is thrown, and we fall with it to the wire it has cut
-      const HIT = 5.66, D = 16, thrown = Math.pow(clamp((t - HIT + 0.17)/0.17), 2.6), fall = ease((t - HIT - 0.04)/0.46), lit = ramp(t, 5.08, 5.34), age = Math.max(0, t - HIT), jolt = t > HIT ? 0.16*Math.exp(-age*9)*Math.cos(age*46) : 0, d = [], G = [];
+      const HIT = 9.06, D = 16, thrown = Math.pow(clamp((t - HIT + 0.17)/0.17), 2.6), fall = ease((t - HIT - 0.04)/0.46), lit = ramp(t, 8.48, 8.74), age = Math.max(0, t - HIT), jolt = t > HIT ? 0.16*Math.exp(-age*9)*Math.cos(age*46) : 0, d = [], G = [];
       S.camera([0, lerp(8.5, 3.0, fall) + jolt*(1 - fall), D], [0, lerp(8.5, 3.0, fall) + jolt*(1 - fall), 0], 44);
       const o = { haze: mul([0.050, 0.034, 0.018], lit), fog: 0.010, thin: 0.03, spread: 1.5, floor: 0.6, sun: [0, 0, -1], amb: mul([0.050, 0.050, 0.055], lit) };
       breaker(d, [0, 6.35, -0.9], 1.12, 1.12*thrown, { seed: 900 });
@@ -541,27 +697,28 @@ window.WorldSteps = function (W, Sets) {
       place(S, o, cam => Sets.boxes(cam, d, o), { wire: [W2, {}], lights: cam => Sets.glows(cam, G), wet: 0.12 });
       S.name('mouth', [0, y, 0]);
     }
-    S.post.drain = t > 5.0 ? 1 : ramp(t, 4.1, 5.0);
+    S.post.drain = ramp(t, 7.0, 7.7);
     S.post.vig = 0.6;
   }
 
   /* ---------- ruko.2: the windows come back in reverse, and it stands still before she has sent anything ---------- */
   const back = t => 1 - Math.pow(1 - clamp((t - 0.35)/1.9), 2.6);                 // the same curve as the clock in scene.js
   function rewind(S, t) {
-    const k = back(t), near = ease(t/5);
-    S.camera([HX - lerp(10, -0.6, near), HY + lerp(-3, 1.9, near), lerp(66, 11.5, near)], [HX + lerp(-1, 0.1, near), HY + lerp(3, 1.85, near), 0], 40, { shx: 0.42, drift: 0.5 });
+    const k = back(t), near = ease(t/3.4);
+    S.camera(lerp3([HX - 10, HY - 3, 66], BESIDE.eye, near), lerp3([HX - 1, HY + 3, 0], BESIDE.look, near), 40, { shx: lerp(0.42, BESIDE.shx, near), drift: 0 });
     const level = reel(3.2 - 3*k)*lerp(1, 0.8, k), warm = ramp(t, 1.9, 2.6), o = { haze: mul([0.055, 0.075, 0.075], 0.2 + 0.8*k), fog: 0.0026, thin: 0.004, spread: 3, floor: 0.35, sun: [-0.5, 0.05, -1], amb: mul([0.24, 0.28, 0.28], 0.15 + 0.85*k), keyC: mul([0.28, 0.34, 0.34], k), key: [-0.7, 0.55, 0.45],
-      screen: mul(GLOW, 0.36*level), occ: 0.62, off: 1.02 - 1.04*k, her: [HER.seed, HER.i, HER.j, 2], herC: WARM, time: 3.2 - 3*k };
+      screen: mul(GLOW, 0.36*level), occ: 0.62, pane: mul([0.10, 0.115, 0.125], k), off: 1.02 - 1.04*k, her: [HER.seed, HER.i, HER.j, 2], herC: WARM, time: 3.2 - 3*k };
     herLamps(S, warm, 0.8*warm);
     Sets.sky(S.cam, o); Sets.boxes(S.cam, herTowerRow(), o); Sets.boxes(S.cam, herTower(), o);
     herRoom(S, S.cam, o, { warm: Math.max(0.02, warm), phone: 0.8*warm, sway: 0.008*Math.sin(S.L*0.7) });
     Sets.wire(S.cam, herWire(), o, { along: [1, 0, 0], at: lerp(HX + 46, HX, k), k: 3*(1 - ramp(t, 2.0, 3.2)), tail: 0.05, colour: [1.0, 0.85, 0.62] });
-    S.post.vig = 0.6;
+    beside(S, 0.8*ramp(t, 1.6, 3.0)); S.name('meera', [HX - 0.2, HY + 0.05, 0.5]);
+    S.post.vig = 0.62;
   }
 
   /* ---------- after the stop: grey, still, and only people carry light ---------- */
-  const STILL = { haze: [0.050, 0.060, 0.064], fog: 0.0045, thin: 0.010, spread: 6, floor: 0.35, sun: [0, 0.02, -1], amb: [0.14, 0.165, 0.17] };
-  const DEAD = { ...STILL, haze: [0.20, 0.235, 0.25], fog: 0.0017, thin: 0.0036, spread: 22, floor: 0.10, screen: mul(GLOW, 0.10), occ: 0.30, vary: 0.6 };     // the city with its power cut
+  const STILL = { haze: [0.070, 0.084, 0.090], fog: 0.0045, thin: 0.010, spread: 6, floor: 0.35, sun: [0, 0.02, -1], amb: [0.14, 0.165, 0.17] };
+  const DEAD = { ...STILL, haze: [0.29, 0.34, 0.36], fog: 0.0017, thin: 0.0036, spread: 22, floor: 0.10, screen: mul(GLOW, 0.10), occ: 0.30, vary: 0.6 };     // the city with its power cut
   const STEEL = [0.30, 0.33, 0.35];                            // the wire with nothing running in it
   /** someone with a lamp: draws the figure and returns its lamp */
   const flicker = (S, i = 0) => 0.93 + 0.05*Math.sin(S.L*7.3 + i*5) + 0.02*Math.sin(S.L*17 + i*2);
@@ -569,6 +726,45 @@ window.WorldSteps = function (W, Sets) {
     const lamp = [x + flip*0.193*tall, y + 0.46*tall, z + 0.02];
     list.push(x, y, z, tall, pose, on, flip); G.push(...lamp, ...WARM, on, 0.042*tall, ...lamp, ...WARM, 0.10*on, 0.36*tall);
     return lamp;
+  }
+
+  /* ---------- solution.6: one wire, three places on it. The message is guarded, the known suspects are listed; where the money lands is not ---------- */
+  const TIP = 0, NAMES = 4.4, PAYS = 8.9, LANDS = 12.9, LINE = 5.3;    // along the wire: the message, the lists of suspects, the stretch between, the payee; and the height of the wire
+  const threePlaces = () => once('threePlaces', d => {
+    for (const x of [TIP, NAMES]) {
+      for (const s of [-1, 1]) { box(d, [x + s*1.86, 3.3, -0.6], [0.32, 3.3, 0.7], 0, { seed: 3000 + s + x }); box(d, [x + s*1.86, 0.2, -0.6], [0.34, 0.2, 0.9], 0, { seed: 3004 + s + x }); }
+      box(d, [x, 6.9, -0.6], [2.18, 0.36, 0.85], 0, { seed: 3002 + x }); box(d, [x, 6.42, 0.05], [0.75, 0.09, 0.16], 2, { seed: 3022 });
+      for (let k = -4; k <= 4; k++) box(d, [x + k*0.36, 0.95, 0.0], [0.035, 0.95, 0.035], 2, { seed: 3010 + k }); for (const y of [0.25, 1.75]) box(d, [x, y, 0.0], [1.6, 0.05, 0.05], 2, { seed: 3020 + y });
+    }
+    box(d, [NAMES, 3.85, -0.62], [1.42, 1.85, 0.12], 5, { seed: 3024, e: [0.55, 0.42, 0.32, 1] });                       // the lists: cards pinned in rows, too small to read
+    // the payee: a house with a door, no name, and no light
+    const x = LANDS; for (const s of [-1, 1]) box(d, [x + s*2.55, 5.2, -2.6], [1.45, 5.2, 2.0], 0, { seed: 3030 + s }); box(d, [x, 7.6, -2.6], [1.1, 2.8, 2.0], 0, { seed: 3032 }); box(d, [x, 2.4, -4.4], [1.1, 2.4, 0.1], 0, { seed: 3033 });
+    for (const s of [-1, 1]) box(d, [x + s*1.12, 2.4, -0.62], [0.09, 2.4, 0.1], 2, { seed: 3034 + s }); box(d, [x, 4.86, -0.62], [1.2, 0.08, 0.1], 2, { seed: 3036 });
+    box(d, [x + 1.95, 2.3, -0.56], [0.52, 0.20, 0.04], 2, { seed: 3037 }); box(d, [x, 0.12, -0.2], [1.8, 0.12, 0.8], 0, { seed: 3038 });
+    for (let k = -8; k < 11; k++) box(d, [k*14 + 4, 14 + 13*hash(k + 3050), -44 - 14*hash(k + 3070)], [5.8, 14 + 13*hash(k + 3050), 7], 1, { seed: k + 3090 });
+  });
+  function unguarded(S, t) {
+    const HIT = 4.9, fall = clamp((t - 4.4)/(HIT - 4.4)), age = Math.max(0, t - HIT), hit = t >= HIT, jolt = kick(age, 0.13), shut = Math.pow(clamp((t - 5.35)/0.24), 2.2);
+    S.camera([1.0 + 0.4*ease(t/8), 2.6 + jolt, 22.4 - 1.0*ease(t/8)], [1.0 + 0.4*ease(t/8), 3.5 + jolt, 0], 44, { drift: 0.2, shy: -0.02 });
+    const cool = ramp(t, 0.3, 0.9), list = ramp(t, 1.3, 1.9), run = ease((t - 2.3)/1.5), dark = ramp(t, 2.6, 3.4), on = ramp(t, 5.55, 5.9), COLD = [0.80, 0.90, 1.0];
+    const o = { ...STILL, haze: [0.15, 0.176, 0.19], fog: 0.0085, amb: [0.24, 0.28, 0.295], screen: mul(GLOW, 0.24), occ: 0.35, vary: 0.6 }, d = [], G = [], D = [];
+    box(d, [TIP, 3.75, -0.45], [1.42, 1.75, 0.07], 10, { seed: 3100, e: [...mul(COLD, 1.05*cool), 1] });              // the message itself, behind its bars
+    light(d, [TIP, 6.30, 0.08], [0.62, 0.035, 0.10], COLD, 1.1*cool); G.push(TIP, 6.1, 0.3, ...COLD, 0.09*cool, 1.9);
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 5; c++) { const h = hash(r*7 + c + 3200); if (h > 0.90) continue; light(d, [NAMES - 1.08 + c*0.54 + 0.03*(h - 0.5), 5.28 - r*0.56, -0.47], [0.20, 0.215, 0.01], COLD, (0.34 + 0.40*h)*list); for (let q = 0; q < 3; q++) box(d, [NAMES - 1.08 + c*0.54 - 0.03*q, 5.38 - r*0.56 - q*0.10, -0.455], [0.13 - 0.03*q, 0.014, 0.006], 5, { e: [0.1, 0.1, 0.1, 1] }); }
+    light(d, [NAMES, 6.30, 0.08], [0.62, 0.035, 0.10], COLD, 1.1*list); G.push(NAMES, 6.1, 0.3, ...COLD, 0.09*list, 1.9);
+    S.lamp([lerp(TIP, (TIP + NAMES)/2, list), 5.9, 3.0], lerp(4.2, 5.6, list), COLD, lerp(1.2*cool, 1.0, list));
+    const px = lerp(TIP + 1.6, LANDS, run); S.lamp(hit ? [PAYS - 1.5, 8.2, 6.4] : [LANDS - 1.6, 5.6, 4.6], hit ? 6.0 : 5.2, hit ? WARM : COLD, hit ? 0.4 + 1.5*on : 0.9*dark);
+    S.lamp([LANDS, 4.0, 3.4], 3.4, WARM, 0.85*on);
+    if (t > 4.4) {
+      const y = 0.05 + 30*(1 - fall*fall), b = breaker(d, [PAYS, y, 0.35], 1.12, 1 - shut, { seed: 3120 });
+      box(d, [PAYS, y - 0.0, 0.5], [2.4, 0.22, 1.2], 0, { seed: 3160 });
+      G.push(b.jaw[0], b.jaw[1] + 1.05, b.jaw[2], ...WARM, on, 0.15, b.jaw[0], b.jaw[1] + 0.9, b.jaw[2], ...WARM, 0.13*on, 1.3);
+    }
+    dust(D, PAYS, 1, age, lerp3([0.34, 0.37, 0.40], [0.62, 0.40, 0.20], on), { n: 80 });
+    const steel = crossing(LINE, 0.35, 60, 4, { colour: STEEL, k: 1, thick: 0.045, drop: 0.02 }), warm = t > 5.5 ? cable([[LANDS + 0.2, LINE, 0.36], [PAYS, LINE, 0.36]], mul(WARM, 0.95), on, 0.045, 0.02) : [];
+    place(S, o, cam => { Sets.boxes(cam, threePlaces(), o); Sets.boxes(cam, d, o); }, { wire: [steel.concat(warm), { along: [1, 0, 0], at: px, k: run > 0 && run < 1 ? 5 : 0, tail: 0.5, colour: [1.0, 0.82, 0.55] }], lights: cam => { Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, wet: 0.1, road: [4, 4, 0, 0] });
+    S.name('message', [TIP, 0, 1]); S.name('lists', [NAMES, 0, 1]); S.name('payee', [LANDS, 0, 1]);
+    S.post.vig = 0.5;
   }
 
   /* ---------- solution.1: who is at the other end ---------- */
@@ -620,22 +816,22 @@ window.WorldSteps = function (W, Sets) {
   function wall100(S, t) {
     const LAND = 2.9, hit = t - LAND, SIZE = 10.6, X = 4.4, Z = -9, fall = ease((t - 0.7)/(LAND - 0.7));      // it comes down slowly; nothing could stop it
     S.camera([0.4, 1.0, 13.0 - 1.2*ease(t/2.8)], [1.6, 7.0, Z], 50, { shx: 0.10, shy: 0.04, drift: 0.6 });
-    const lit = ramp(t, 3.15, 3.7), walk = ease((t - 0.1)/2.75), herZ = lerp(9.4, -3.4, walk), herX = lerp(0.6, 1.5, walk), tall = 1.45, step = t < 2.75 ? Math.floor(S.L*4.4) % 2 : 3, P = [], G = [], D = [];
+    const ask = ramp(t, 3.15, 3.5), stop = out((t - 5.2)/0.4), lit = stop, walk = ease((t - 0.1)/2.75), herZ = lerp(9.4, -3.4, walk), herX = lerp(0.6, 1.5, walk), tall = 1.45, step = t < 2.75 ? Math.floor(S.L*4.4) % 2 : 3, P = [], G = [], D = [];
     const lamp = carrier(P, G, [herX, 0, herZ], tall, step === 3 ? 3 : step*2, flicker(S));
-    S.lamp([X, 7.2, Z + 3.2], 8, [1.0, 0.58, 0.22], 0.85*lit); S.lamp(lamp, 1.3, WARM, 1.0);
+    S.lamp([X, 7.2, Z + 3.2], 8, lerp3([0.45, 0.52, 0.60], [1.0, 0.58, 0.22], stop), 0.85*Math.max(0.6*ask, lit)); S.lamp(lamp, 1.3, WARM, 1.0);
     const phone = M.model(X, SIZE + (1 - fall)*42, Z, { ry: -0.12, s: SIZE });
     if (hit > -0.1) {                                          // dust: rolls out low along the road, slows, hangs, thins
       const age = Math.max(0, hit), spread = 1 - Math.exp(-age*1.5), thin = Math.exp(-age*0.42)*ramp(age, 0, 0.1), tone = lerp3([0.34, 0.37, 0.40], [0.62, 0.40, 0.20], 0.75*lit);
       for (let i = 0; i < 90; i++) { const a = hash(i)*6.283, r = 3.6 + spread*(3 + 13*hash(i + 70)); D.push(X + Math.cos(a)*r*1.25, 0.25 + spread*(0.3 + 2.4*hash(i + 20)**3), Z + 0.6 + Math.abs(Math.sin(a))*r*0.75, ...tone, 0.045*thin*(0.4 + hash(i + 8)), 0.9 + 1.3*spread*hash(i + 33)); }
     }
     const o = { ...DEAD, time: 0 };
-    street(S, o, { rain: 1, wire: null, extra: cam => {
-      Sets.phone(cam, { model: phone, key: COOL, time: t, on: lit*0.72, fog: 0.75, screen: 'stop', tint: [1.0, 0.6, 0.25] });
+    street(S, o, { rain: 1, wire: null, posts: false, extra: cam => {
+      Sets.phone(cam, { model: phone, key: COOL, time: t, on: t < 5.2 ? ask : lerp(1, 0.72, stop), fog: lerp(0.15, 0.75, stop), screen: t < 4.7 ? 'question' : 'yes', next: t < 5.2 ? undefined : 'stop', swap: t < 5.2 ? 0 : stop, tint: lerp3([0.6, 0.66, 0.72], [1.0, 0.6, 0.25], stop) });
       Sets.wire(cam, cable([[34, 7.2, 6], [22, 5.6, -2], [X + SIZE*0.472, 4.4, Z - 0.6]], STEEL, 0.9, 0.035, 0.03), o);
       Sets.people(cam, P, { side: [0.3, 1], light: mul(WARM, 0.55*lit) }); if (!cam.flip) Sets.glows(cam, D); Sets.glows(cam, G);
     } });
     S.name('money', [herX, 0.35, herZ]); S.name('gate', [X, 14, Z]);
-    S.post.vig = 0.6; S.post.glow = 1 - 0.65*lit;
+    S.post.vig = 0.6; S.post.glow = 1 - 0.65*Math.max(lit, ask);
   }
 
   /* ---------- solution.3: a wall in the open, where anyone can read it ---------- */
@@ -669,12 +865,12 @@ window.WorldSteps = function (W, Sets) {
   });
   function fitted(S, t) {
     S.camera([3.0 + 0.5*ease(t/7), 6.4, 26.2 - 1.2*ease(t/7)], [3.0, 6.4, 0], 36, { shy: -0.02 });
-    const o = { ...STILL, haze: [0.030, 0.036, 0.038], fog: 0.004, amb: [0.26, 0.30, 0.31] }, d = [], G = [], L = [];
+    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.004, amb: [0.36, 0.42, 0.435] }, d = [], G = [], L = [];
     SEALS.forEach(({ at, x, y }, i) => {
       const shut = Math.pow(clamp((t - at)/0.32), 2.2), alive = 1 - ramp(t, at + 0.28, at + 0.55), held = 1 - alive;
-      if (i === 0) for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { box(d, [x + 2.0 + c*1.5, y + 1.0 + r*0.12, -0.6 - r*1.2], [0.52, 0.36, 0.04], 11, { seed: r + c, e: [...mul(GLOW, 1.7*alive), 1] }); box(d, [x + 2.0 + c*1.5, y + 0.45, -0.7 - r*1.2], [0.6, 0.03, 0.3], 0, { seed: r + c }); }
-      if (i === 1) { box(d, [x + 4.3, y + 1.9, -4.6], [2.0, 1.15, 0.08], 16, { seed: 3, e: [...mul(GLOW, 1.7*alive), 1] }); chair(d, x + 3.4, -1.4, 2.4, 1230); for (let k = d.length - 7*16; k < d.length; k += 16) d[k + 1] += y + 0.15; }
-      if (i === 2) { box(d, [x + 4.3, y + 1.35, -3.2], [1.15, 1.15, 1.15], 0, { seed: 1240, yaw: 0.5 }); G.push(x + 4.75, y + 1.35, -1.75, ...GLOW, 0.9*alive, 0.16); L.push(x + 4.75, y + 0.3, -1.85, x + 4.75, y + 2.4, -1.85, ...GLOW, 0.9*alive, 3); }
+      if (i === 0) for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { box(d, [x + 2.0 + c*1.5, y + 1.0 + r*0.12, -0.6 - r*1.2], [0.52, 0.36, 0.04], 11, { seed: r + c, e: [...lerp3(mul(GLOW, 1.7), mul(WARM, 1.35), held), 1] }); box(d, [x + 2.0 + c*1.5, y + 0.45, -0.7 - r*1.2], [0.6, 0.03, 0.3], 0, { seed: r + c }); }
+      if (i === 1) { box(d, [x + 4.3, y + 1.9, -4.6], [2.0, 1.15, 0.08], 16, { seed: 3, e: [...lerp3(mul(GLOW, 1.7), mul(WARM, 1.35), held), 1] }); chair(d, x + 3.4, -1.4, 2.4, 1230); for (let k = d.length - 7*16; k < d.length; k += 16) d[k + 1] += y + 0.15; }
+      if (i === 2) { box(d, [x + 4.3, y + 1.35, -3.2], [1.15, 1.15, 1.15], 0, { seed: 1240, yaw: 0.5 }); for (const e of [-1, 0, 1]) L.push(x + 4.3 + 1.63*Math.sin(0.5) + 0.7*e*Math.cos(0.5) - 0.40, y + 0.25, -1.60 - 0.7*e*Math.sin(0.5), x + 4.3 + 1.63*Math.sin(0.5) + 0.7*e*Math.cos(0.5) - 0.40, y + 2.45, -1.60 - 0.7*e*Math.sin(0.5), ...lerp3(GLOW, mul(WARM, 0.7), held), e ? 0.35 : 1, e ? 1.5 : 3); }
       light(d, [x + 4.4, y + 3.12, 0.4], [2.6, 0.035, 0.10], lerp3(mul(GLOW, 0.9), [1.0, 0.68, 0.36], held), 0.55 + 0.35*held); G.push(x + 4.4, y + 2.6, -1.5, ...lerp3(GLOW, WARM, held), 0.09, 3.4);
       const b = breaker(d, [x + 0.3, y + 0.15, 1.25], 0.52, 1 - shut, { seed: 1250 + i*40 });
       G.push(b.jaw[0], b.jaw[1] + 0.8, b.jaw[2], ...WARM, 0.12 + 0.88*held + 0.6*Math.exp(-Math.max(0, t - at - 0.3)*3)*held, 0.10, b.jaw[0], b.jaw[1] + 0.6, b.jaw[2], ...WARM, 0.12*held, 0.9);
@@ -690,9 +886,9 @@ window.WorldSteps = function (W, Sets) {
   function ten(S, t) {
     const gone = 1.1*t/(1 + t*0.05);
     S.camera([0.4, 1.75, 14.6 - 0.5*ease(t/6)], [0.4, 9.0, -30], 50, { shy: -0.16, drift: 0.5 });
-    const o = { ...DEAD, time: 0, haze: [0.33, 0.385, 0.41], amb: [0.22, 0.26, 0.27], screen: mul(GLOW, 0.16) }, P = [], G = [], all = ramp(t, 0.3, 2.6);
+    const o = { ...DEAD, time: 0, haze: [0.42, 0.49, 0.52], amb: [0.28, 0.33, 0.345], screen: mul(GLOW, 0.22) }, P = [], G = [], all = ramp(t, 0.3, 2.6);
     TEN_AT.forEach(([x, z], i) => { const on = ramp(t, 0.3 + i*0.22, 0.7 + i*0.22)*flicker(S, i); carrier(P, G, [x, 0, z - Math.min(gone, 5.2) + 2], 1.62 + 0.16*hash(i + 3), 6 + i, 0.2 + 0.8*on, i % 3 === 1 ? -1 : 1); });
-    S.lamp([0, 0.95, 4.4 - Math.min(gone, 5.2)], 4.2, WARM, 1.35*all*flicker(S)); S.lamp([0, 3.0, -4], 16, WARM, 0.22*all);
+    S.lamp([0, 0.95, 4.4 - Math.min(gone, 5.2)], 4.2, WARM, 1.35*all*flicker(S)); { const climb = ease((t - 3.6)/2.0); S.lamp([0, lerp(3, 26, climb), lerp(-4, -40, climb)], lerp(16, 46, climb), WARM, lerp(0.22, 0.85, climb)*all); }     // ten lamps, and the street answers
     street(S, o, { rain: 1, wire: [STEEL, 0.9, {}], extra: cam => { Sets.people(cam, P, { life: [0.05, 0.02, S.L] }); Sets.glows(cam, G); } });
     S.post.vig = 0.6;
   }
@@ -701,9 +897,11 @@ window.WorldSteps = function (W, Sets) {
   const HOLD = [[-1, 440], [-1, 650], [-1, 860], [1, 440], [1, 650], [1, 860]];             // side, and the height of its cable in the frame: evenly spaced, so are the names
   function six(S, t) {
     const locked = HOLD.reduce((n, _, i) => n + ramp(t, 1.0 + i*0.7, 1.2 + i*0.7), 0)/6;
-    S.camera([0, 5.6, 20.7], [0, 5.6, 0], 40, { shy: -0.07, drift: 0 });
-    const o = { ...STILL, haze: [0.030, 0.036, 0.038], fog: 0.008 }, d = [], G = [], W2 = [];
-    const s = 1.28, foot = [0, 0.9, -0.8], b = breaker(d, foot, s, 0.0, { seed: 1300 });
+    const HOME_AT = 4.95, shut = Math.pow(clamp((t - HOME_AT + 0.3)/0.3), 2.4), done = ramp(t, HOME_AT, HOME_AT + 0.4), jolt = kick(t - HOME_AT, 0.17) + HOLD.reduce((n, _, i) => n + kick(t - 1.0 - i*0.7, 0.035), 0);
+    S.camera([0, 5.6 + jolt, 20.7], [0, 5.6 + jolt, 0], 40, { shy: -0.07, drift: 0 });
+    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.008, amb: [0.20, 0.235, 0.24] }, d = [], G = [], W2 = [];
+    const s = 1.28, foot = [0, 0.9, -0.8], b = breaker(d, foot, s, 1 - shut, { seed: 1300 }), D = [];
+    dust(D, 0, 1.4, t - HOME_AT, [0.62, 0.42, 0.22], { n: 60, wide: 5.5 });
     box(d, [0, 0.45, -0.8], [3.2, 0.45, 1.6], 0, { seed: 1301 }); box(d, [0, 13, -6.5], [60, 16, 1], 0, { seed: 1302 });
     HOLD.forEach(([side, py], i) => {
       const y = pixel(S, 960, py, 20.7)[1], x = side*24;
@@ -715,9 +913,9 @@ window.WorldSteps = function (W, Sets) {
       if (on >= 1) G.push(...end.slice(0, 2), end[2] + 0.35, ...WARM, 0.55 + 0.45*Math.exp(-(t - at)*3), 0.10, ...end.slice(0, 2), end[2] + 0.35, ...WARM, 0.10, 0.8);
       S.name('holder' + (i + 1), [pixel(S, side < 0 ? 250 : 1670, py, 20.7)[0], y, 0]);
     });
-    S.lamp([0, 7.6, 5.4], 5.5, WARM, 0.55 + 1.35*locked); S.lamp([0, 1.0, 4.6], 3.0, WARM, 0.35 + 0.5*locked);
-    if (locked > 0.99) G.push(b.jaw[0], b.jaw[1] + 1.05, b.jaw[2], ...WARM, 0.9, 0.16);
-    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [W2, {}], lights: cam => Sets.glows(cam, G), wet: 0.1, road: [4, 4, 0, 0] });
+    S.lamp([0, 7.6, 5.4], 5.5, WARM, 0.55 + 0.45*locked + 0.35*done); S.lamp([0, 1.0, 4.6], 3.0, WARM, 0.35 + 0.4*locked); S.lamp([0, 9, 1.5], 13, WARM, 0.06 + 0.10*locked + 0.22*done);
+    if (done > 0) G.push(b.jaw[0], b.jaw[1] + 1.05, b.jaw[2], ...WARM, 0.9*done, 0.16, 0, 7, -5.6, ...WARM, 0.05*done, 7);
+    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [W2, {}], lights: cam => { Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, wet: 0.1, road: [4, 4, 0, 0] });
     S.post.vig = 0.4; S.post.soft = 0.6;
   }
 
@@ -734,9 +932,11 @@ window.WorldSteps = function (W, Sets) {
     const view = part === 1 ? { x: -17.2, d: 22.6 } : part === 2 ? { x: lerp(-17.2, -1.2, ease((t - 0.1)/1.6)), d: 22.6 } : { x: lerp(-1.2, 14.6, ease((t - 0.1)/1.7)), d: lerp(22.6, 21.6, ease((t - 0.1)/2.2)) };
     const back = part === 3 ? ease((t - 4.2)/1.8) : 0; view.x = lerp(view.x, 0, back); view.d = lerp(view.d, 31.5, back);
     const foot = lerp(758, 735, back), f = 540/Math.tan(22*Math.PI/180);        // where the feet of the gates stand in the frame, clear of the words under them
-    S.camera([view.x, 3.3, view.d - 6], [view.x, 3.3, GZ], 44, { drift: 0.4, shy: (540 + 3.3*f/(view.d - 1) - foot)/540 });
-    const o = { ...STILL, screen: mul(GLOW, 0.12), occ: 0.35, vary: 0.6 }, d = [], L = [], G = [];
-    const s1 = part === 1 ? Math.pow(ease((t - 0.1)/0.75), 1.6) : 1, s2 = part === 1 ? Math.pow(ease((t - 0.9)/0.75), 1.6) : 1, lit = part === 1 ? 0 : part === 2 ? ramp(t, 1.7, 2.3) : 1, ghost = part === 1 ? 0 : part === 2 ? ramp(t, 0.5, 1.2) : 1, bare = part === 3 ? ramp(t, 0.6, 1.4) : 0;
+    const jolt = part === 1 ? kick(t - 0.7, 0.15) + kick(t - 1.6, 0.15) : 0;
+    S.camera([view.x, 3.3 + jolt, view.d - 6], [view.x, 3.3 + jolt, GZ], 44, { drift: 0.4, shy: (540 + 3.3*f/(view.d - 1) - foot)/540 });
+    const o = { ...STILL, haze: [0.085, 0.10, 0.107], amb: [0.19, 0.22, 0.23], screen: mul(GLOW, 0.22), occ: 0.35, vary: 0.6 }, d = [], L = [], G = [];
+    const s1 = part === 1 ? Math.pow(clamp((t - 0.1)/0.6), 2.4) : 1, s2 = part === 1 ? Math.pow(clamp((t - 1.0)/0.6), 2.4) : 1, D = [], lit = part === 1 ? 0 : part === 2 ? ramp(t, 1.7, 2.3) : 1, ghost = part === 1 ? 0 : part === 2 ? ramp(t, 0.5, 1.2) : 1, bare = part === 3 ? ramp(t, 0.6, 1.4) : 0;
+    if (part === 1) { dust(D, GATES[0], GZ + 1.4, t - 0.7, [0.40, 0.44, 0.48], { wide: 4.5, k: 0.028 }); dust(D, GATES[1], GZ + 1.4, t - 1.6, [0.40, 0.44, 0.48], { wide: 4.5, k: 0.028 }); }
     const half = view.d*0.404*S.cam.res[0]/S.cam.res[1], whole = x => back > 0.01 || Math.abs(x - view.x) + 3.4 < half;   // never a cut gate
     gate(d, GATES[0], s1, 1400); gate(d, GATES[1], s2, 1420); gate(d, GATES[3], 1, 1440); gate(d, GATES[4], null, 1460);
     const x = GATES[2], chalk = (a, b, k = 1) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])/0.42)); for (let i = 0; i < n; i++) { const p = lerp3(a, b, (i + 0.08)/n), q = lerp3(a, b, (i + 0.72)/n), j = 0.02*Math.sin(i*7.3 + a[0]*5); L.push(p[0] + j, p[1], GZ, q[0] - j, q[1], GZ, ...BONE, 0.62*ghost*k*(0.6 + 0.4*hash(i + a[0]*9)), 2.6); } };
@@ -747,7 +947,7 @@ window.WorldSteps = function (W, Sets) {
     if (lit > 0) { light(d, [GATES[3], 6.72, GZ + 1.12], [0.5, 0.10, 0.06], [1.0, 0.72, 0.42], lit); G.push(GATES[3], 6.7, GZ + 1.3, ...WARM, 0.14*lit, 1.5); }
     if (bare > 0) { light(d, [GATES[4], 0.05, GZ + 0.9], [2.1, 0.05, 0.07], RED, bare); G.push(GATES[4], 0.1, GZ + 1, ...RED, 0.10*bare, -2.2); }
     for (let k = -9; k < 10; k++) box(d, [k*15, 13 + 11*hash(k + 1480), -52 - 12*hash(k + 1500)], [6, 13 + 11*hash(k + 1480), 7], 1, { seed: k + 1520 });
-    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [crossing(4.6, GZ + 0.0, 90, 8.2, { colour: STEEL, k: 0.9, drop: 0.05 }), {}], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); }, road: [4.1, 4.1, 0, 0] });
+    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [crossing(4.6, GZ + 0.0, 90, 8.2, { colour: STEEL, k: 0.9, drop: 0.05 }), {}], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, road: [4.1, 4.1, 0, 0] });
     GATES.forEach((g, i) => { if (i < 4 && !whole(g)) return; S.name('reg' + (i + 1), [g, 8.4, GZ]); S.name('foot' + (i + 1), [g, 0, GZ + 1]); });
     S.post.vig = 0.4; S.post.soft = 0.55;
   }
@@ -759,13 +959,15 @@ window.WorldSteps = function (W, Sets) {
     let x = LEVER(0) + 0.6, near = 13;
     for (let i = 1; i < 5; i++) { const k = ease((t - SLAM[i] + 0.8)/0.62); x = lerp(x, (LEVER(0) + LEVER(i))/2, k); near = lerp(near, Math.max(13, (i*3.05 + 3.4)/0.72), k); }
     const back = ease((t - 5.3)/1.5);
-    S.camera([lerp(x*0.8 - 1.4, -1.6, back), lerp(1.5, 2.4, back), lerp(near, 24.5, back)], [lerp(x, -1.6, back), lerp(4.9, 2.4, back), 0], 46, { drift: 0.4, shx: -0.10*back, shy: -0.25*back });
-    const o = { ...STILL, haze: [0.060, 0.070, 0.074], fog: 0.0050 }, d = [], G = [], done = shut.reduce((a, b) => a + b, 0)/5;
+    const jolt = SLAM.reduce((n, a) => n + kick(t - a, 0.16), 0);
+    S.camera([lerp(x*0.8 - 1.4, -1.6, back), lerp(1.5, 2.4, back) + jolt, lerp(near, 24.5, back)], [lerp(x, -1.6, back), lerp(4.9, 2.4, back) + jolt, 0], 46, { drift: 0.4, shx: -0.10*back, shy: -0.25*back });
+    const o = { ...STILL, haze: [0.060, 0.070, 0.074], fog: 0.0050 }, d = [], G = [], D = [], done = shut.reduce((a, b) => a + b, 0)/5;
     for (let i = 0; i < 5; i++) {
       const px = LEVER(i), off = ramp(t, SLAM[i], SLAM[i] + 0.35), b = breaker(d, [px, 0.5, 0], 1.0, 1 - shut[i], { seed: 1600 + i*40, yaw: 0.0 });
       box(d, [px, 0.25, 0.2], [2.2, 0.25, 1.4], 0, { seed: 1600 + i*40 + 39 });
       if (off > 0) G.push(b.jaw[0], b.jaw[1] + 0.95, b.jaw[2], ...WARM, off, 0.13, b.jaw[0], b.jaw[1] + 0.9, b.jaw[2], ...WARM, 0.12*off, 1.1);
       // its district behind it: steel-lit until the lever falls; then one row of people's windows
+      dust(D, px, 1.2, t - SLAM[i], [0.62, 0.42, 0.22], { n: 34, wide: 3.6 });
       const tone = 0.42*(1 - off);
       for (let k = 0; k < 3; k++) for (let r = 0; r < 11; r++) for (let c = 0; c < 4; c++) { const h = hash(i*200 + k*50 + r*4 + c), amber = r === 4; if (!amber && (h < 0.45 || tone < 0.01)) continue; if (amber && off <= 0) continue;
         light(d, [px*2.05 + (k - 1)*3.9 + (c - 1.5)*0.86, 5.2 + r*1.9 + 0.3*k, -21.38 - k*0.4], [0.27, 0.52, 0.02], amber ? [1.0, 0.64, 0.30] : [0.62, 0.72, 0.78], amber ? 0.80*off : tone*(0.35 + 0.65*h)); }
@@ -775,17 +977,17 @@ window.WorldSteps = function (W, Sets) {
     }
     const last = Math.max(0, SLAM.findLastIndex(a => t >= a - 0.6));
     S.lamp([lerp(LEVER(last) - 1.8, -6, back), lerp(8.8, 9.6, back), lerp(5.4, 9, back)], lerp(5, 11, back), [1.0, 0.72, 0.44], lerp(3.0, 3.6, back)); S.lamp([8.5, 9.6, 9], 11, [1.0, 0.72, 0.44], 2.6*done*back);
-    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [crossing(7.35, -0.4, 90, 5.6, { colour: lerp3(STEEL, WARM, 0.5*done), k: 0.9, drop: 0.10 }), {}], lights: cam => Sets.glows(cam, G), wet: 0.08, road: [2.8, 2.8, 0, 0] });
+    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [crossing(7.35, -0.4, 90, 5.6, { colour: lerp3(STEEL, WARM, 0.5*done), k: 0.9, drop: 0.10 }), {}], lights: cam => { Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, wet: 0.08, road: [2.8, 2.8, 0, 0] });
     S.post.vig = 0.35; S.post.soft = 0.55;
   }
 
   /* ---------- impact.2: it was only stopped. Now it starts again ---------- */
   const WAY = (() => { const make = (seed, side) => { const p = [[WIRE_X, WIRE_Y, -26]], wide = 0.55 + 0.75*hash(seed + 90), high = 0.35 + 1.5*hash(seed + 91), deep = 0.5 + 1.1*hash(seed + 92); let [x, y, z] = p[0]; for (let i = 0; i < 26; i++) { const h = hash(seed + i); x += side*(i < 7 ? 2.6 : i < 15 ? 0.7*(h - 0.4) : -2.2)*(0.6 + h)*wide; y += high*( i < 9 ? 3.0*h : 1.8*(h - 0.62)); z -= i < 5 ? 0.4 : 4.6*(0.5 + h)*deep; p.push([Math.max(-24, Math.min(25, x)), Math.max(3, y), z]); } return p; }; return [make(3, 1), make(41, -1), make(77, 1), make(113, -1), make(151, 1)]; })();
   function awake(S, t) {
-    const woke = t - window.WORLD_WAKE, on = ramp(woke, 0, 0.10), settle = 1 - Math.exp(-Math.max(0, woke)*1.6);
+    const woke = t - window.WORLD_WAKE, on = ramp(woke, 0, 0.9), front = woke <= 0 ? 90 : 60 - 1300*Math.pow(clamp(woke/1.7), 1.5), settle = 1 - Math.exp(-Math.max(0, woke)*1.6);
     S.camera([-3.4, 2.9, 14 - 2.2*settle], [-2.6, 9.5, -40], 50, { shx: 0.38, drift: 0.5 });
-    const level = lerp(0, reel(S.T), on), surge = on*(1 + 0.9*Math.exp(-Math.max(0, woke)*2.4)), d = [], G = [];
-    const o = { haze: lerp3(DEAD.haze, mul([0.32, 0.55, 0.44], surge), on), fog: 0.0017, thin: 0.0036, spread: 24, floor: 0.08, sun: [0.02, 0.03, -1], amb: [0.14, 0.18, 0.17], screen: lerp3(DEAD.screen, mul(GLOW, 1.3*level*surge), on), street: mul(GLOW, 1.0*level*surge), occ: lerp(0.30, 0.8, on), vary: 0.55, play: 1, time: t, glass: 0.4 };
+    const level = lerp(0, reel(S.T), on), surge = on, d = [], G = [];
+    const o = { haze: lerp3(DEAD.haze, mul([0.32, 0.55, 0.44], surge), on), fog: 0.0017, thin: 0.0036, spread: 24, floor: 0.08, sun: [0.02, 0.03, -1], amb: [0.14, 0.18, 0.17], screen: mul(GLOW, 1.3*reel(S.T)), front: woke > 0 ? front : 90, flash: 0.8, street: mul(GLOW, 1.0*level*surge), occ: 0.8, vary: 0.55, play: 1, time: t, glass: 0.4 };        // the power comes back as a wave, block by block, away from us
     const b = breaker(d, [WIRE_X, 0.6, -26], 1.7, 0, { seed: 1900 });
     box(d, [WIRE_X, 0.3, -26], [4.2, 0.3, 2.4], 0, { seed: 1901 });
     G.push(b.jaw[0], b.jaw[1] + 1.5, b.jaw[2], ...WARM, 0.9, 0.24, b.jaw[0], b.jaw[1] + 1.3, b.jaw[2], ...WARM, 0.13, 2.4);
@@ -806,53 +1008,115 @@ window.WorldSteps = function (W, Sets) {
   function advance(S, t) {
     const step = (ease((t - 0.8)/0.9) + ease((t - 2.2)/0.9) + ease((t - 3.6)/0.9)), Z = step < 1 ? lerp(24, -6, step) : step < 2 ? lerp(-6, -46, step - 1) : lerp(-46, -110, step - 2);
     S.camera([-4.5, 5.2, 38], [-3.4, 13.5, -40], 50, { shx: 0.36, drift: 0.5 });
-    const level = reel(S.T), o = { haze: [0.20, 0.31, 0.26], fog: 0.0017, thin: 0.0036, spread: 22, floor: 0.09, sun: [0.02, 0.03, -1], amb: [0.13, 0.16, 0.155], screen: mul(GLOW, 0.85*level), street: mul(GLOW, 0.4*level), occ: 0.7, vary: 0.6, play: 1, glass: 0.4, time: t, warm: 0.46, warmZ: Z - 12, warmC: mul(WARM, 0.95) };
+    const o = { ...DEAD, amb: [0.20, 0.235, 0.245], glass: 0.4, time: 0, warm: 0.46, warmZ: Z - 12, warmC: mul(WARM, 0.95) };
     const P = [], G = [], moving = [0.8, 2.2, 3.6].some(a => t > a && t < a + 0.9), pz = lerp(17, -34, clamp(step/3));
     for (let i = 0; i < 10; i++) carrier(P, G, [-9.5 + i*2.7 + 0.9*(hash(i + 60) - 0.5), 0, pz + 2.2*hash(i + 80)], 1.72 + 0.16*hash(i + 90), moving ? (Math.floor(S.L*4 + i) % 2)*2 : 6 + i, flicker(S, i));
     S.lamp([2, 1.6, pz - 0.5], 8, WARM, 1.1); S.lamp([-22, 14, Math.min(20, Z + 26)], 16, WARM, 0.35*clamp(step)); S.lamp([24, 14, Math.min(20, Z + 26)], 16, WARM, 0.45*clamp(step));
     street(S, o, { rain: 1, wire: null, extra: cam => {
-      Sets.wire(cam, cable([[WIRE_X, WIRE_Y, 52], [WIRE_X, WIRE_Y, Math.min(48, Z)]], mul(WARM, 0.9), 1, 0.035, 0.05), o); Sets.wire(cam, cable([[WIRE_X, WIRE_Y, Math.min(48, Z)], [WIRE_X, WIRE_Y, -1080]], mul(GLOW, 0.8), 1, 0.035, 0, 24), o, { at: (t*90) % 900 - Z, k: 2, tail: 0.03 });
+      Sets.wire(cam, cable([[WIRE_X, WIRE_Y, 52], [WIRE_X, WIRE_Y, Math.min(48, Z)]], mul(WARM, 0.9), 1, 0.035, 0.05), o); Sets.wire(cam, cable([[WIRE_X, WIRE_Y, Math.min(48, Z)], [WIRE_X, WIRE_Y, -1080]], STEEL, 0.9, 0.035, 0, 24), o);
       Sets.people(cam, P); Sets.glows(cam, G);
     } });
     S.name('m1', [12, 1, -6]); S.name('m2', [12, 1, -46]); S.name('m3', [12, 1, -110]);
     S.post.vig = 0.55;
   }
 
-  /* ---------- estimate: a hundred windows, counted from the ground up: 11, 22, 39 ---------- */
-  const COUNTS = [11, 22, 39], TURNS = [[1.0, 2.2], [3.4, 4.3], [5.4, 6.8]], CW = 3.2, CH = 3.4;
+  /* ---------- estimate: a hundred windows, counted from the ground up: 6, 13, 22 ---------- */
+  const COUNTS = [6, 13, 22], TURNS = [[1.0, 1.7], [2.8, 3.6], [4.6, 5.8]], CW = 3.2, CH = 3.4;
   const hundred = () => once('hundred', d => {
     box(d, [0, 5 + 5*CH, -10], [5*CW, 5*CH, 10], 1, { seed: 2000, cell: [CW, CH] }); box(d, [0, 2.4, -10], [5*CW - 1.5, 2.4, 8.5], 0, { seed: 2001 });
     for (let k = 0; k < 4; k++) box(d, [-5*CW + 1 + k*(10*CW - 2)/3, 2.5, -1.3], [0.8, 2.5, 1.2], 0, { seed: 2002 + k });
     for (const s of [-1, 1]) box(d, [s*(5*CW + 1.4), 5 + 5*CH + 1, -7], [1.4, 5 + 5*CH + 1, 6], 0, { seed: 2010 + s }); box(d, [0, 5 + 10*CH + 0.6, -10], [5*CW + 0.4, 0.6, 10.4], 0, { seed: 2012 });
     for (const k of [-3, -2, -1, 1, 2, 3]) box(d, [k*47, 26 + 12*hash(k + 2020), -48 - 9*hash(k + 2030)], [16, 26 + 12*hash(k + 2020), 9], 1, { seed: 2040 + k, cell: [3.2, 3.4] });
   });
-  function hundredWindows(S, t, all) {
-    let n = 0; COUNTS.forEach((c, i) => { const from = i ? COUNTS[i - 1] : 0, [a, b] = TURNS[i]; n = all || t >= b ? c : t > a ? from + Math.floor((c - from)*(t - a)/(b - a)) : n; });
-    if (all && n !== 39) console.error(`estimate: ${n} windows lit, wanted 39 of 100`);   // the picture must say what the words say
-    S.camera([-0.8, 14, 88], [0, 21, 0], 40, { shx: 0.175, drift: 0.4 });
-    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.0024, amb: [0.17, 0.20, 0.205], keyC: [0.17, 0.20, 0.21], key: [-0.6, 0.5, 0.6], screen: mul(GLOW, 0.14), occ: 0.35, vary: 0.6, her: [2000, 0, 0, 0], count: n, warmC: mul(WARM, 1.1), play: 0, time: 0 }, rows = n/10;
+  const SCATTER = Array.from({ length: 100 }, (_, i) => i).sort((a, b) => hash(a*3.7 + 5) - hash(b*3.7 + 5)).slice(0, 32).sort((a, b) => a % 10 + a*0.02 - b % 10 - b*0.02);       // 32 people anywhere in the block, answering one after another from left to right
+  /** which of the hundred are lit, twenty to a number; order null: from the ground up */
+  const litSet = (order, n) => { const l = [0, 0, 0, 0, 0]; for (let i = 0; i < n; i++) { const c = order ? order[i] : i; l[Math.floor(c/20)] += 2**(c % 20); } return l; };
+  function hundredWindows(S, t, gauge) {
+    let n = gauge ? 0 : Math.floor(32*ramp(t, 1.2, 2.4)); if (gauge) COUNTS.forEach((c, i) => { const from = i ? COUNTS[i - 1] : 0, [a, b] = TURNS[i]; n = t >= b ? c : t > a ? from + Math.floor((c - from)*(t - a)/(b - a)) : n; });
+    const third = gauge ? Math.ceil(32*(1 - ramp(t, 0.2, 0.7))) : n, scattered = !gauge || t < 0.7;                // the third goes dark again before the count begins
+    S.camera([0, 22, 59.5 - 1.5*ease(t/5)], [0, 22, 0], 40, { shx: 0.27, drift: 0 });
+    const o = { ...STILL, haze: [0.135, 0.16, 0.172], fog: 0.0030, amb: [0.30, 0.35, 0.36], keyC: [0.34, 0.40, 0.42], key: [-0.6, 0.5, 0.6], screen: mul(GLOW, 0.26), occ: 0.35, vary: 0.6, her: [2000, 0, 0, 0], lit: litSet(scattered ? SCATTER : null, scattered ? third : n), warmC: mul(WARM, 1.1), play: 0, time: 0 }, rows = (scattered ? third*1.6 : n)/10;
     S.lamp([0, 6 + rows*CH*0.5, 5], 9, WARM, 0.42*Math.min(1, rows));
-    place(S, o, cam => Sets.boxes(cam, hundred(), o), { wire: [crossing(24.0, 5, 130, 26, { colour: mul(WARM, 0.8), k: 0.9, thick: 0.05 }), {}], road: [6, 6, 0, 0], wet: 0.08 });
-    [['g20', 1.05], ['g40', 2.35], ['g70', 3.75]].forEach(([name, r]) => S.name(name, [5*CW + 8, 5 + r*CH - 1.2, 0]));   // level with the last lit row of each
+    place(S, o, cam => Sets.boxes(cam, hundred(), o), { wire: [crossing(41.2, 1, 130, 26, { colour: mul(WARM, 0.8), k: 0.9, thick: 0.05 }), {}], road: [6, 6, 0, 0], wet: 0.08 });
+    if (gauge) [['g20', 0.55], ['g40', 1.55], ['g70', 2.55]].forEach(([name, r]) => S.name(name, [5*CW + 1.9, 5 + r*CH, 0]));   // level with the last lit row of each
     S.post.vig = 0.5;
   }
 
-  /* ---------- end.1: the first shot again. Nothing has changed, except one window ---------- */
+  /* ---------- end.1: the first shot again. One window, then the one beside it, then the city says the word ---------- */
+  const LAST = { ...TOWERS.find(m => m.row === 0 && m.x < 0 && m.z < -10), j: 8 };
+  LAST.i = Math.round(LAST.w*2/2.05) - 4;                      // near the corner, where the first shot sees it
+  const HERS = [LAST.x - LAST.w + (LAST.i + 0.5)*2.05, 7 + (LAST.j + 0.52)*3, LAST.z + LAST.d + 0.3];
+  /** the rest of the city, which only the last camera ever sees: the same blocks, out to the edge of the night */
+  const sprawl = () => once('sprawl', (d, drums) => {
+    const ROOFS = [[1.5, 1.45, 1.35], [1.1, 1.1, 1.12], [1.0, 1.25, 1.45], [1.5, 1.05, 0.85], [0.8, 0.85, 0.85], [1.35, 1.38, 1.1]];
+    const top = (x, y, z, w, l, id) => {                       // a stair-head room and black tanks: all a roof is, from up here
+      const s = hash(id) > 0.5 ? 1 : -1; box(d, [x + s*w*0.5, y + 1.7, z - l*0.45], [Math.min(2.8, w*0.32), 1.7, Math.min(3.2, l*0.32)], 5, { seed: id, e: [...pick(ROOFS, id + 2), 1.1] });
+      for (let i = 0; i < 1 + Math.floor(3.4*hash(id + 3)); i++) { const c = [x - s*(w*0.62 - i*3.3), y, z + l*(1.3*hash(id + 4) - 0.6)], k = 1.25 + 0.4*hash(id + i); box(d, [c[0], c[1] + 0.8, c[2]], [k*0.9, 0.8, k*0.9], 0, { seed: id }); box(drums, [c[0], c[1] + 1.6 + k*1.1, c[2]], [k, k*1.1, k], 6, { seed: id, e: [0.20, 0.21, 0.22, 1] }); }
+      if (hash(id + 6) > 0.6) box(d, [x, y + 1.4, z + l*0.3], [w*0.7, 0.75, 0.05], 5, { seed: id, e: [...pick(CLOTH, id + 8), 0.9] });
+    };
+    for (const side of [-1, 1]) for (let row = 0; row < 20; row++) for (let k = -12; k < 40; k++) {
+      if (row < 3 && k >= -2 && k < 27) continue;
+      if (row < 6 && k > 26) continue;                         // the great wall stands here
+      const P = M.mul(M.persp(ABOVE.fov, 16/9, ABOVE.shx, ABOVE.shy, 1, 4000), M.look(ABOVE.eye, [ABOVE.eye[0], ABOVE.eye[1] + 100*Math.tan(ABOVE.pitch), ABOVE.eye[2] - 100]));
+      const id = 9000 + (side + 2)*3000 + row*60 + k, x = side*(row === 0 ? 37 : 40 + row*50), z = 30 - k*46 - row*19 % 46;
+      const inFrame = [0, 100].some(y => { const q = [0, 1, 3].map(i => P[i]*x + P[i + 4]*y + P[i + 8]*z + P[i + 12]); return q[2] > 0 && Math.abs(q[0]/q[2]) < 1.12 && Math.abs(q[1]/q[2]) < 1.15; });
+      if (!inFrame && (row > 9 || hash(id + 1) < 0.5)) continue;                     // nobody ever sees it
+      if (hash(id + 1) > 0.52) {                               // a tower
+        const w = 2.05*(7 + Math.round(3*hash(id + 3))), h = Math.round((44 + 56*hash(id) + (hash(id + 2) > 0.9 ? 70 : 0))/3)*3/2;
+        box(d, [x, h, z], [w, h, 17.4], 1, { seed: id, e: [...pick(ROOFS, id + 5), 0.8 + 0.4*hash(id + 9)] }); if (inFrame) top(x, 2*h, z, w, 17.4, id); continue;
+      }
+      for (const a of [-1, 1]) for (const b of [-1, 1]) {      // or four old blocks, no two the same height, one with a floor added
+        const n = id + a*0.31 + b*0.17, h = 3.1*(3 + Math.floor(8*hash(n)))/2, w = 9.6 + 1.6*hash(n + 1), l = 9.4 + 1.6*hash(n + 2), c = [x + a*12.2, z + b*11.4], add = hash(n + 3) > 0.6 ? 1.55 : 0;
+        box(d, [c[0], h, c[1]], [w, h, l], 1.25, { seed: n, cell: [2.4, 3.1], e: [...pick(ROOFS, n + 5), 1.05] });
+        if (add) box(d, [c[0] - w*0.25, 2*h + add, c[1] - l*0.2], [w*0.75, add, l*0.8], 1.25, { seed: n + 0.05, cell: [2.4, 3.1], e: [...pick(ROOFS, n + 7), 1.05] });
+        top(add ? c[0] - w*0.25 : c[0], 2*(h + add), add ? c[1] - l*0.2 : c[1], add ? w*0.7 : w, add ? l*0.75 : l, n);
+      }
+    }
+  });
+  const ABOVE = { eye: [0, 470, 420], pitch: -0.80, fov: 46, shx: 0.26, shy: 0 };
+  const WORD = { x: 0.091, y: 0.07, w: 0.55, h: 0.56 };        // where in the frame of that last camera the word stands
+  let word = null;
+  /** the word as the last camera sees it (red), and how much of the city's own light is left around it (green) */
+  function wordMap() {
+    if (word) return word;
+    const face = '"Tiro Devanagari Hindi"', text = window.WORLD_WORDS.name;
+    const w = 1600, h = 900, paint = draw => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.fillStyle = g.strokeStyle = '#fff'; draw(g); return g.getImageData(0, 0, w, h).data; };
+    const ink = paint(g => {
+      g.font = `400 400px ${face}, "Nirmala UI", serif`; g.lineJoin = 'round';
+      const m = g.measureText(text), mw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, mh = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, k = Math.min(WORD.w*w/mw, WORD.h*h/mh);
+      g.translate(WORD.x*w + (WORD.w*w - mw*k)/2, WORD.y*h); g.scale(k, k);
+      g.lineWidth = 15; g.fillText(text, m.actualBoundingBoxLeft, m.actualBoundingBoxAscent); g.strokeText(text, m.actualBoundingBoxLeft, m.actualBoundingBoxAscent);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(w*0.621, 0, w, h);      // it stops at the street
+    });
+    const rest = paint(g => {
+      g.fillStyle = 'rgb(170,170,170)'; g.fillRect(0, 0, w, h); g.filter = 'blur(60px)'; g.fillStyle = 'rgb(6,6,6)';
+      g.fillRect(w*0.68, h*0.10, w*0.25, h*0.62); g.fillStyle = 'rgb(60,60,60)'; g.fillRect(-90, h*0.69, w + 180, h*0.5); g.fillRect(WORD.x*w, WORD.y*h, WORD.w*w, WORD.h*h);
+    });
+    const data = new Uint8Array(w*h*4); for (let i = 0; i < data.length; i += 4) { data[i] = ink[i]; data[i + 1] = rest[i]; data[i + 3] = 255; }
+    const map = W.texture(w, h, { data, mips: true }), a = ABOVE, vp = M.mul(M.persp(a.fov, 16/9, a.shx, a.shy, 1, 4000), M.look(a.eye, [a.eye[0], a.eye[1] + 100*Math.tan(a.pitch), a.eye[2] - 100]));
+    const made = { map, vp };
+    if (document.fonts.check(`32px ${face}`, text)) word = made;                   // else the font is late: try again next frame
+    return made;
+  }
   function ending(S, t) {
-    S.camera([FIRST.eye[0], FIRST.eye[1], FIRST.eye[2] - 3.5], FIRST.look, 58, { shx: 0.0, shy: -0.26, drift: 0 });
-    const up = ramp(t, 0.1, 1.6), level = reel(S.T), dimmed = 1 - 0.45*ramp(t, 3.6, 5.2), on = ramp(t, 5.6, 6.6), m = LAST;
-    const o = { haze: mul([0.32, 0.55, 0.44], up*dimmed), fog: 0.0017, thin: 0.0036, spread: 26, floor: 0.07, sun: [0.02, 0.03, -1], amb: mul([0.15, 0.20, 0.185], up*dimmed), screen: mul(GLOW, 1.25*level*up*dimmed), street: mul(GLOW, level*up*dimmed), vary: 0.62, play: 1, time: t, glass: 0.4, her: [m.id, m.i, m.j, 1], herC: mul(WARM, 0.05 + 1.35*on) };
-    const lamp = [m.x - m.w + (m.i + 0.5)*2.05, 7 + (m.j + 0.52)*3, m.z + m.d + 0.3], sill = [lamp[0], lamp[1] - 1.0, lamp[2]];
-    const hers = cable([sill, [sill[0] - 9, sill[1] - 2.0, sill[2] + 1], [WIRE_X, WIRE_Y, sill[2] + 1]], mul(GLOW, 0.8), 0.9*dimmed, 0.026, 0.4);
-    street(S, o, { rain: up*dimmed, wire: [mul(GLOW, 0.85*dimmed), up, { at: (t*46) % 420 - 60, k: 3*dimmed, tail: 0.04 }], extra: cam => { Sets.wire(cam, hers, o); Sets.glows(cam, [...lamp, ...WARM, 0.34*on, 1.7]); } });
-    S.lamp(lamp, 2.5, WARM, 0.8*on);
-    S.name('lamp', lamp);
+    const k = ramp(t, 6.6, 11.8), tilt = ramp(k, 0.10, 0.95), eye = [lerp(FIRST.eye[0], ABOVE.eye[0], k), 2.4*Math.pow(ABOVE.eye[1]/2.4, k), lerp(FIRST.eye[2] - 3.5, ABOVE.eye[2], Math.pow(k, 2.2))], pitch = lerp(Math.atan2(22.6, 96.5), ABOVE.pitch, tilt);
+    S.camera(eye, [eye[0], eye[1] + 100*Math.tan(pitch), eye[2] - 100], lerp(58, ABOVE.fov, k), { shx: lerp(0, ABOVE.shx, k), shy: lerp(-0.26, ABOVE.shy, k), drift: 0, near: Math.max(0.1, eye[1]*0.01), far: 4000 });
+    const up = ramp(t, 0.1, 1.6), level = reel(S.T), dimmed = 1 - 0.35*ramp(t, 3.6, 5.2), on = ramp(t, 5.6, 6.6), m = LAST, high = ramp(k, 0.3, 0.9);
+    const o = { haze: mul([0.32, 0.55, 0.44], up*dimmed*lerp(1, 0.25, high)), fog: lerp(0.0019, 0.0011, high), thin: 0.0036, spread: 20, floor: lerp(0.12, 0.28, high), sun: [0.02, 0.03, -1], amb: mul([0.15, 0.20, 0.185], up*dimmed*lerp(1, 1.6, high)), screen: mul(GLOW, 1.45*level*up*dimmed), street: mul(GLOW, 1.4*level*up*dimmed), vary: 0.62, play: 1, time: t, glass: 0.4, warmC: mul(WARM, 1.12), keyC: mul([0.42, 0.55, 0.52], high), key: [-0.55, 0.62, 0.25], her: [m.id, m.i, m.j, 1], herC: mul(WARM, 0.05 + 1.35*on),
+      word: { ...wordMap(), at: HERS, reach: t < 7 ? 0 : 2.6*Math.exp((t - 7)*1.95), dim: ramp(t, 7.5, 10.5) } };
+    const sill = [HERS[0], HERS[1] - 1.0, HERS[2]], G = [...HERS, ...WARM, 0.22*on*(1 - high), 0.42, ...HERS, ...WARM, 0.9*on*high, 5];
+    const hers = cable([sill, [sill[0] + 9, sill[1] - 2.0, sill[2] + 1], [WIRE_X, WIRE_Y, sill[2] + 1]], mul(GLOW, 0.8), 0.9*dimmed, 0.026, 0.4);
+    if (k > 0) { Sets.sky(S.cam, o); if (eye[1] > 12) Sets.boxes(S.cam, sprawl(), { ...o, far: true }); }
+    street(S, o, { sky: k === 0, rain: up*dimmed*(1 - high), wire: [mul(GLOW, 0.85*dimmed), up, { at: (t*46) % 420 - 60, k: 3*dimmed, tail: 0.04 }], extra: cam => { Sets.wire(cam, hers, o); if (!cam.flip) Sets.glows(cam, G); } });
+    S.lamp(HERS, 2.5, WARM, 0.8*on);
+    S.post.exp = lerp(1.4, 1.75, high); S.post.glow = lerp(1, 1.35, high); if (k > 0.05 && k < 0.95) S.post.rush = [0.63, 0.55, 0.045*Math.pow(4*k*(1 - k), 2)];      // the climb is fast: a little drag keeps ten thousand windows from flickering
+    S.name('lamp', HERS); S.name('qr', framed(S, 0.80, 0.42, 50));
     S.post.vig = 0.6;
   }
-  const LAST = { ...TOWERS.find(m => m.row === 0 && m.x > 0 && m.z < -10), i: 0, j: 8 };
 
   const STEPS = {};
-  const def = (id, wipe, draw) => { STEPS[id] = { wipe, draw: (t, S) => draw(S, t) }; };
+  const EXPOSE = { 'ruko.1': 1.15, 'solution.2': 1.0, 'solution.5': 1.1, 'solution.6': 1.15, 'gap.6': 1.15, 'policy.1': 1.15, 'regulation.3': 1.15, 'cases.1': 1.2, 'cases.6': 1.35, 'ruko.2': 1.9 };       // the rest: 1.4, in gl.js
+  const def = (id, wipe, draw) => { STEPS[id] = { wipe, draw: (t, S) => { S.post.exp = EXPOSE[id]; draw(S, t); } }; };
   def('title.1', 0.8, title);
   def('cases.6', 1.0, reelRoom);
   def('cases.1', 0.8, corridor);
@@ -866,6 +1130,7 @@ window.WorldSteps = function (W, Sets) {
   for (const n of [0, 1, 2, 3]) def('gap.' + (n + 3), n ? 0 : 0.8, (S, t) => breaks(S, t, n));
   def('ruko.1', 0.4, stop);
   def('ruko.2', 0, rewind);
+  def('solution.6', 0.8, unguarded);
   def('solution.1', 0.8, unnamed);
   def('solution.5', 0.8, answer);
   def('solution.2', 0.8, wall100);

@@ -298,8 +298,8 @@ window.WorldGL = function (canvas) {
     }`);
   const blur = program(fullVS, `uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;
     void main() { o = 0.25*(texture(uTex, vUv + uPx) + texture(uTex, vUv - uPx) + texture(uTex, vUv + vec2(uPx.x, -uPx.y)) + texture(uTex, vUv - vec2(uPx.x, -uPx.y))); }`);
-  const compose = program(fullVS, `uniform sampler2D uTex, uGlow, uWide, uOld;
-    uniform vec2 uRes; uniform float uTime, uDrain, uOldDrain, uMix, uBlack, uGlowAmt, uVig, uWipe; uniform int uCount;
+  const compose = program(fullVS, `uniform sampler2D uTex, uGlow, uWide, uOld; uniform vec3 uRush;
+    uniform vec2 uRes; uniform float uTime, uDrain, uOldDrain, uMix, uBlack, uGlowAmt, uVig, uWipe, uExp; uniform int uCount;
     uniform vec4 uRect[8]; uniform float uAmt[8], uSoft;
     in vec2 vUv; out vec4 o;
     // the stopped world: whatever is green turns to steel, and lamplight, skin and warnings keep their colour
@@ -318,6 +318,10 @@ window.WorldGL = function (canvas) {
         d = clamp(vec2(d.x, d.y)/(min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se)*0.03, 0.01)), -5.0, 5.0)*e;
         mid = 0.25*(texture(uTex, vUv - d*0.1667).rgb + texture(uTex, vUv + d*0.1667).rgb) + 0.25*(texture(uTex, vUv - d*0.5).rgb + texture(uTex, vUv + d*0.5).rgb);
       } }
+      if (uRush.z > 0.0) {                                    // speed: the picture is drawn out from the point we fall toward
+        vec2 d = (vUv - uRush.xy)*uRush.z; float j = hsh(gl_FragCoord.xy); mid = vec3(0.0);
+        for (int i = 0; i < 8; i++) mid += texture(uTex, vUv - d*(float(i) + j)*0.125).rgb*0.125;
+      }
       vec3 c = mid + (texture(uGlow, vUv).rgb*0.85 + texture(uWide, vUv).rgb*0.9)*uGlowAmt;
       if (uMix < 1.0) {
         vec3 was = texture(uOld, vUv).rgb;
@@ -329,7 +333,8 @@ window.WorldGL = function (canvas) {
         } else c = mix(was, c, uMix);
       }
       c = still(c, uDrain);
-      c = pow(max(c, 0.0), vec3(0.86));                            // a projector swallows the darkest greys: lift them, keep black black
+      c = max(c*uExp, 0.0); { float top = max(c.r, max(c.g, c.b)); if (top > 0.6) c *= (0.6 + 0.4*(1.0 - exp((0.6 - top)/0.4)))/top; }      // the brightest roll off together, so amber stays amber
+      c = pow(c, vec3(0.84));                       // a projector in a half-lit room swallows the darkest greys: lift them, keep black black
       vec2 p = vec2(vUv.x, 1.0 - vUv.y)*uRes;
       // full black over the words, then a long bell-shaped fall with a wandering rim: nothing to read as an edge
       float dark = 0.0, spread = uRes.y*0.085*uSoft;
@@ -354,7 +359,7 @@ window.WorldGL = function (canvas) {
     }`.replace('void main()', 'float hsh(vec2 p) { vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }\n    void main()'));
 
   let glowA, glowB, wideA, wideB, gw = 0, gh = 0;
-  function post(scene, { out = null, res, time, drain = 0, oldDrain = 0, mix = 1, black = 0, glow = 1, vig = 0.55, darks = [], soft = 1, old = null, wipe = false, width, height }) {
+  function post(scene, { out = null, res, time, drain = 0, oldDrain = 0, mix = 1, black = 0, glow = 1, vig = 0.55, darks = [], soft = 1, old = null, wipe = false, rush = [0, 0, 0], exp = 1.4, width, height }) {
     const w = Math.max(2, scene.w >> 2), h = Math.max(2, scene.h >> 2);
     if (w !== gw || h !== gh) {
       for (const t of [glowA, glowB, wideA, wideB]) t && t.dispose();
@@ -375,7 +380,7 @@ window.WorldGL = function (canvas) {
     const list = darks.slice(0, 8);
     list.forEach((d, i) => { rect.set([d.x*res, d.y*res, d.w*res, d.h*res], i*4); amt[i] = d.a ?? 1; });
     compose.use({ uTex: scene.tex[0], uGlow: glowA.tex[0], uWide: wideA.tex[0], uOld: old || scene.tex[0], uRes: [width, height], uTime: time, uDrain: drain, uOldDrain: oldDrain, uMix: old ? mix : 1,
-      uBlack: black, uGlowAmt: glow, uVig: vig, uCount: list.length, uRect: rect, uAmt: amt, uSoft: soft, uWipe: wipe ? 1 : 0 });
+      uBlack: black, uGlowAmt: glow, uVig: vig, uCount: list.length, uRect: rect, uAmt: amt, uSoft: soft, uRush: rush, uExp: exp, uWipe: wipe ? 1 : 0 });
     fullscreen();
   }
 

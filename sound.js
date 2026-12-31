@@ -94,7 +94,40 @@ window.Sound = () => {
   // a swell of current, with no pitch of its own to startle: it rises and settles
   function surge(level = 0.1) { ping(100, 100, 1.8, level, 0, 'sine', 0.5); burst('lowpass', 170, 1.6, 0.09, 0, 0.7); }
 
+  // The runaway: voices an octave apart that all climb and never arrive (each fades in low and out high), and a tick for
+  // every copy, sooner and sooner. All of it is on the bus, so the freeze takes it in one frame.
+  function runaway(length = 6.2) {
+    const at = ac.currentTime, all = new GainNode(ac, { gain: 0.001 });
+    all.gain.exponentialRampToValueAtTime(0.13, at + length);
+    all.connect(new BiquadFilterNode(ac, { type: 'lowpass', frequency: 1500 })).connect(bus);
+    for (let v = 0; v < 6; v++) {
+      const steps = 40, bell = [], pitch = [];
+      for (let i = 0; i <= steps; i++) {
+        const p = i/steps, octave = v - 1 + 2.4*p**1.7;
+        pitch.push(55*2**octave);
+        bell.push(0.3*Math.exp(-((octave - 2.2)**2)/2.2));
+      }
+      const o = new OscillatorNode(ac, { type: v % 2 ? 'sine' : 'triangle' }), g = new GainNode(ac, { gain: 0 });
+      o.frequency.setValueCurveAtTime(pitch, at, length);
+      g.gain.setValueCurveAtTime(bell, at, length);
+      o.connect(g).connect(all);
+      o.start(at);
+      o.stop(at + length + 0.3);
+    }
+    for (let when = 2.2, gap = 0.42; when < length - 0.2; when += gap, gap = Math.max(0.05, gap*0.88)) burst('bandpass', 1300 + 900*random(), 0.06, 0.07, when, 0.004);
+  }
+  // the switch: one deep, soft, heavy thing, felt more than heard
+  function thud() { ping(58, 31, 1.6, 0.34, 0, 'sine', 0.045); burst('lowpass', 150, 0.5, 0.2, 0, 0.045); }
+  // window after window: one, two, then rain
+  function windows() {
+    for (let i = 0, when = 0; when < 4.2; i++, when += Math.max(0.035, 0.62*0.86**i)) {
+      burst('bandpass', 1700 + 1500*random(), 0.05, i < 3 ? 0.2 : 0.09, when, 0.004);
+    }
+  }
+  function chord() { for (const [i, f] of [110, 164.8, 220, 277.2, 329.6].entries()) ping(f, f, 7, 0.085, 1.1 + 0.07*i, i ? 'sine' : 'triangle', 1.3); }
+
   const SOUNDS = {
+    runaway, thud, windows, chord,
     impact() { ping(80, 38, 1.4, 0.18); burst('lowpass', 380, 0.6, 0.11, 0, 0.04); },                    // gate, lever, seal
     lock() { burst('bandpass', 1900, 0.09, 0.06); ping(90, 45, 0.6, 0.12); },
     layer() { burst('bandpass', 700, 1.2, 0.11, 0, 0.5); ping(73, 40, 1.1, 0.11, 0.25); },               // a layer opens
@@ -106,10 +139,14 @@ window.Sound = () => {
     lamp() { burst('bandpass', 2400, 0.05, 0.22); ping(180, 160, 0.12, 0.08); },                         // one small lamp
   };
   const BY_NAME = [
-    ['impact', /^(slam|seal|tear|stopAll|gate)/],
+    ['runaway', /^runaway$/],
+    ['thud', /^thrown$/],
+    ['windows', /^spread$/],
+    ['chord', /^spell$/],
+    ['impact', /^(slam|seal|tear|stopAll|gate|gap$)/],
     ['lock', /^lock/],
     ['layer', /^layer/],
-    ['lamp', /^lamp$/],
+    ['lamp', /^(lamp|message)$/],
     ['surge', /^(face|bend|mouth|throat|takeover|split|open|turn|look|rise|come|finger|hand|stir|press|eyes|slip|talk|assemble|lean|out|send)/],
     ['wash', /^(flood|rupees|network|fall|threads|walk|bar)/],
     ['tick', /^(refused|touch|rule|verified|notVerified|row|drop|g\d|adv|lit|sliver|ghost|taskDark|stop\d)/],
@@ -122,7 +159,7 @@ window.Sound = () => {
     hush,
     cue(step, name) {
       if (!ac || muted) return;
-      if (name === 'freeze' || name === 'black') return hush(still);
+      if (name === 'freeze' || name === 'black') return hush(name === 'black' && still);
       // the one gate that only slides, and the one gate that lights up rather than falls
       const kind = step === 'solution.2' && name === 'gate' ? 'wash' : step === 'regulation.2' && name === 'lit' ? 'impact' : BY_NAME.find(([, re]) => re.test(name))?.[0];
       if (kind) SOUNDS[kind]();
@@ -132,12 +169,14 @@ window.Sound = () => {
     update(tension, silent, paused, stopped, beat, ending) {
       if (!ac) return;
       const t = ac.currentTime, off = silent || muted;
-      if (!off && !paused && beat && t >= nextPulse) { ping(62, 50, 0.4, ending ? 0.02 : 0.09); nextPulse = t + beat; }
+      if (!off && !paused && beat && t >= nextPulse) { ping(62, 50, Math.min(0.4, beat), ending ? 0.02 : 0.09*Math.min(1, beat)); nextPulse = t + beat; }
       const level = Math.round(tension*50)/50, now = `${off} ${level} ${!!paused} ${!!stopped} ${!!ending}`;
       if (now === was) return;
+      const cut = was.startsWith('true') && !paused;
       was = now;
       master.gain.cancelScheduledValues(t);
       if (off) master.gain.setValueAtTime(0, t); // all at once: no tail
+      else if (cut) master.gain.setValueAtTime(0, t), master.gain.linearRampToValueAtTime(0.8, t + 0.008); // out of silence at once
       else master.gain.setTargetAtTime(paused ? 0.2 : 0.8, t, paused ? 0.4 : 0.1);
       drone.gain.setTargetAtTime(stopped ? 0 : ending ? 0.004 : 0.02 + 0.09*level*level, t, 0.4);
       held.gain.setTargetAtTime(stopped ? 0.009 : 0, t, 0.6);

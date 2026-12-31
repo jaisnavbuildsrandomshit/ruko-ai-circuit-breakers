@@ -35,14 +35,14 @@ window.createWorld = function (canvas) {
       /** T: the clock of the rain and the code, which stands still after रुको. L: the clock of what stays alive (lamps, the drifting camera) */
       t: when, T, L, stopped, names: new Map(), post: { drain: stopped ? 1 : 0, black: 0, glow: 1, vig: 0.55 }, cam: null,
       /** eye, look-at, vertical field of view at 16:9; lens shift in half-screens keeps verticals straight */
-      camera(eye, look, fov = 40, { shx = 0, shy = 0, roll = 0, drift = 1 } = {}) {
+      camera(eye, look, fov = 40, { shx = 0, shy = 0, roll = 0, drift = 1, near = 0.1, far = 2500 } = {}) {
         const aspect = target.w/target.h;
         if (stopped && drift) {                          // walking inside a photograph: slow, no tremor, about the point we look at
-          const far = Math.hypot(eye[0] - look[0], eye[1] - look[1], eye[2] - look[2])*drift;
-          eye = [eye[0] + far*0.034*Math.sin(L*0.21), eye[1] + far*0.012*Math.sin(L*0.16), eye[2]];
+          const reach = Math.hypot(eye[0] - look[0], eye[1] - look[1], eye[2] - look[2])*drift;
+          eye = [eye[0] + reach*0.034*Math.sin(L*0.21), eye[1] + reach*0.012*Math.sin(L*0.16), eye[2]];
         }
         const f = aspect < 16/9 ? 2*Math.atan(Math.tan(fov*Math.PI/360)*(16/9)/aspect)*180/Math.PI : fov;
-        const view = M.look(eye, look, roll), proj = M.persp(f, aspect, shx, shy);
+        const view = M.look(eye, look, roll), proj = M.persp(f, aspect, shx, shy, near, far);
         this.cam = { view, proj, vp: M.mul(proj, view), eye, res: [target.w, target.h], quality: auto };
       },
       bind() { target.bind(); },
@@ -106,7 +106,7 @@ window.createWorld = function (canvas) {
       drain = S.post.drain;
       seen = { names: S.names, vp: S.cam?.vp, css: [cw, ch] };
       // रुको hangs in the gap of the wire: a dark there would eat the ends it joins
-      const holes = row.id === 'ruko.1' ? [] : darks;
+      const hush = S.post.hush, holes = row.id === 'ruko.1' ? [] : hush?.a > 0 ? [{ x: hush.x*cw, y: hush.y*ch, w: hush.w*cw, h: hush.h*ch, a: hush.a }, ...darks] : darks;
       W.post(scene, { res: density, time: clock, width: fullW, height: fullH, ...S.post, black: S.post.black, darks: holes, soft: S.post.soft,
         mix, old: mix < 1 ? held.tex[0] : null, oldDrain: heldDrain, wipe: !(wipeKind || reduced) });
     },

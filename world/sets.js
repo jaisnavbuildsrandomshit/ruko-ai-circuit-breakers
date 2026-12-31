@@ -64,6 +64,7 @@ window.WorldSets = function (W) {
   /* ---------- the city: concrete, steel, glass, screens. Everything solid is one instanced box ---------- */
   // one box = C centre, H half size, M [seed, kind, cell width, cell height], E [colour, amount], R [yaw, pitch]
   // kinds: 0 concrete, 1 facade (cells are windows; E = tint, tone), 2 steel, 3 light (E = colour, strength),
+  //        5 painted plaster (E = its colour, depth), 6 the same with ribs: shutters, tin, tanks; 1.25 a facade whose windows have grilles; 20+n: board n of the signs (E = paint, how lit)
   //        10+n: steel whose front shows picture n (E = tint, how much of it is written)
   const BOX = [['aC', 3], ['aH', 3], ['aM', 4], ['aE', 4], ['aR', 2]];
   const AIR = `
@@ -72,57 +73,89 @@ window.WorldSets = function (W) {
     float hazeAmt(vec3 d, float far) { float k = d.y*uAir.y; k = abs(k) < 1e-5 ? 1e-5 : k; return 1.0 - exp(-uAir.x*exp(-max(uEye.y, 0.0)*uAir.y)*(1.0 - exp(-clamp(far*k, -30.0, 30.0)))/k); }`;
   const NOISE = `
     uniform sampler2D uGrit;
-    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f); return texture(uGrit, (i + f + 0.5)/256.0).r; }`;
+    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f); return textureLod(uGrit, (i + f + 0.5)/256.0, 0.0).r; }`;
   const cityVS = `
-    uniform mat4 uVP; in vec3 aC, aH; in vec4 aM, aE; in vec2 aR;
+    uniform mat4 uVP; uniform float uLean, uRound; uniform vec3 uEye; in vec3 aC, aH; in vec4 aM, aE; in vec2 aR;
     out vec3 vW; out vec2 vUv; flat out vec2 vSize; flat out vec4 vM, vE; flat out int vFace; flat out vec3 vN, vT, vB, vC;
     void main() {
+      float cy = cos(aR.x), sy = sin(aR.x), cx = cos(aR.y), sx = sin(aR.y);
+      mat3 r = mat3(cy, 0, -sy, 0, 1, 0, sy, 0, cy)*mat3(1, 0, 0, 0, cx, sx, 0, -sx, cx);
+      vec3 seen = (uEye - aC)*r;                                // where we stand, as the box sees it: only the three faces turned to us are drawn
       int f = gl_VertexID/6, k = gl_VertexID - f*6;
+      if (uRound < 0.5) f = f*2 + (seen[f == 0 ? 2 : f == 1 ? 0 : 1] < 0.0 ? 1 : 0);
       vec2 q = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : 0.0, k == 2 || k == 4 || k == 5 ? 1.0 : 0.0);
       vec3 n = f == 0 ? vec3(0, 0, 1) : f == 1 ? vec3(0, 0, -1) : f == 2 ? vec3(1, 0, 0) : f == 3 ? vec3(-1, 0, 0) : f == 4 ? vec3(0, 1, 0) : vec3(0, -1, 0);
       vec3 u = f == 0 ? vec3(1, 0, 0) : f == 1 ? vec3(-1, 0, 0) : f == 2 ? vec3(0, 0, -1) : f == 3 ? vec3(0, 0, 1) : vec3(1, 0, 0), v = cross(n, u);
       vSize = 2.0*vec2(dot(abs(u), aH), dot(abs(v), aH));
       vUv = q*vSize;
       vec3 p = n*aH + (u*(q.x*2.0 - 1.0) + v*(q.y*2.0 - 1.0))*aH;
-      float cy = cos(aR.x), sy = sin(aR.x), cx = cos(aR.y), sx = sin(aR.y);
-      mat3 r = mat3(cy, 0, -sy, 0, 1, 0, sy, 0, cy)*mat3(1, 0, 0, 0, cx, sx, 0, -sx, cx);
+      if (uRound > 0.5) {                                      // the same instance as a ten-sided drum standing in the box: tanks, dishes, wheels, pots
+        int half_ = int(uRound); float STEP = 3.14159/float(half_);          // uRound: how many sides face us, 5 or 3
+        if (f < half_) {
+          float a = (floor(atan(seen.z*aH.x, seen.x*aH.z)/STEP + 0.5) + float(f) - floor(float(half_)*0.5))*STEP; n = vec3(cos(a), 0.0, sin(a)); u = vec3(n.z, 0.0, -n.x); v = vec3(0.0, 1.0, 0.0); float r = a - (q.x - 0.5)*STEP;
+          p = vec3(cos(r), q.y*2.0 - 1.0, sin(r))*aH; vSize = vec2(6.2832*aH.x, 2.0*aH.y); vUv = vec2(aH.x*STEP*(float(f) + q.x), q.y*vSize.y); f = 2;
+        } else {
+          int i = gl_VertexID - half_*6, c = i - i/3*3; float r = -float(i/3 + max(c - 1, 0))*STEP; n = vec3(0.0, 1.0, 0.0); u = vec3(1.0, 0.0, 0.0); v = vec3(0.0, 0.0, -1.0);
+          p = (c == 0 ? vec3(0.0, 1.0, 0.0) : vec3(cos(r), 1.0, sin(r)))*aH; vSize = 2.0*aH.xz; vUv = p.xz + aH.xz; f = 4;
+        }
+      }
       vW = aC + r*p; vN = r*n; vT = r*u; vB = r*v; vC = aC; vM = aM; vE = aE; vFace = f;
+      if (uLean > 0.0 && abs(vW.x) > 11.0) vW.x -= sign(vW.x)*min(uLean*pow(max(vW.y - 7.0, 0.0)*0.01, 1.6), abs(vW.x) - 3.0);      // ruko.1: the towers lean in over the street
       gl_Position = uVP*vec4(vW, 1.0);
     }`, cityFS = `${W.HASH}${W.LAMPS}${NOISE}${AIR}
-    uniform sampler2D uPics;
-    uniform vec3 uPane, uAmb, uKeyD, uKeyC, uScreen, uStreet, uWarmC, uHerC; uniform vec4 uHer; uniform int uCount, uRough; uniform float uVary, uFront, uOff, uOcc, uWarm, uWarmZ, uPlay, uTime, uFlash, uGlass;
+    uniform sampler2D uPics, uWord; uniform mat4 uWordVP; uniform vec4 uWordK; uniform vec3 uWordAt, uBeat;   // the word: K = on, how far the light has spread, how dark the rest has gone
+    float PLAY = 0.0;
+    uniform vec3 uPane, uAmb, uKeyD, uKeyC, uScreen, uStreet, uWarmC, uHerC; uniform vec4 uHer; uniform int uCount, uRough; uniform float uLit[5]; uniform float uVary, uFront, uOff, uRows, uOcc, uWarm, uWarmZ, uPlay, uTime, uFlash, uGlass;
     in vec3 vW; in vec2 vUv; flat in vec2 vSize; flat in vec4 vM, vE; flat in int vFace; flat in vec3 vN, vT, vB, vC; out vec4 o;
     float bar(float x, float w, float a, float b) {               // a row of openings, averaged over one pixel
       float d = b - a, p = x - w*0.5, r = x + w*0.5;
       return (floor(r)*d + clamp(fract(r) - a, 0.0, d) - floor(p)*d - clamp(fract(p) - a, 0.0, d))/w;
     }
     const mat2 TURN = mat2(0.80, 0.60, -0.60, 0.80);                // turned, so the noise never lines up with the walls
-    vec4 pic(float n, vec2 q) { return textureGrad(uPics, (vec2(mod(n, 4.0), floor(n/4.0)) + clamp(vec2(q.x, 1.0 - q.y), 0.004, 0.996))/vec2(4.0, 2.0), dFdx(q)/vec2(4.0, 2.0), dFdy(q)/vec2(4.0, 2.0)); }
+    vec4 pic(float n, vec2 q) { return textureGrad(uPics, (vec2(mod(n, 4.0), floor(n/4.0)) + clamp(vec2(q.x, 1.0 - q.y), 0.004, 0.996))/vec2(4.0, 3.0), dFdx(q)/vec2(4.0, 3.0), dFdy(q)/vec2(4.0, 3.0)); }
+    /** the last picture: is this place inside the word, as the last camera sees it? x: how lit, y: how much of the city's own light is left */
+    vec2 spell(vec3 w, float h) {
+      vec4 p = uWordVP*vec4(w, 1.0); if (p.w < 1.0) return vec2(0.0, 1.0);
+      vec2 q = p.xy/p.w*vec2(0.5, -0.5) + 0.5, m = q == clamp(q, 0.0, 1.0) ? textureLod(uWord, q, 0.0).rg : vec2(0.0, 0.35);
+      float d = distance(w, uWordAt)*(0.65 + 0.7*h);
+      // a wave of lamps runs out from her window; it passes everyone, and stays where the word is
+      float stays = smoothstep(0.35, 0.65, m.r), here = smoothstep(d, d*1.12 + 1.5, uWordK.y);
+      return vec2(here*max(stays, 0.8*(1.0 - smoothstep(d*3.0 + 40.0, d*7.0 + 140.0, uWordK.y))), mix(1.0, m.g, uWordK.z));
+    }
+    vec2 cellSize() { return vFace == 4 ? vec2(2.4) : vM.zw; }
     /** the light of window id: rgb its colour, a how bright; the whole city shares one flicker */
     vec4 window(vec2 id) {
-      if (uCount >= 0 && abs(vM.x - uHer.x) < 0.001) { float n = id.y*10.0 + id.x; return vFace == 0 && n < float(uCount) ? vec4(uWarmC, 0.9) : vec4(0.075, 0.088, 0.095, 0.99); }   // a hundred windows, counted from the ground up
+      if (uCount >= 0 && abs(vM.x - uHer.x) < 0.001) { float bit = mod(floor(uLit[int(id.y*0.5)]/exp2(id.x + 10.0*mod(id.y, 2.0))), 2.0); return vFace == 0 && bit > 0.5 ? vec4(uWarmC, 0.9) : vec4(0.115, 0.134, 0.146, 0.99); }   // a hundred windows; twenty to a number
       float h = h21(id + vM.x*17.3), g = h21(id*1.7 + vM.x*5.1 + 40.0);
       if (uHer.w > 0.0 && abs(vM.x - uHer.x) < 0.001 && vFace == 0 && distance(id, uHer.yz) < 0.1) return vec4(uHerC, 1.0);
+      vec2 word = vec2(0.0, 1.0);
+      if (uWordK.x > 0.0) {
+        vec2 c = cellSize(); word = spell(vW + vT*((id.x + 0.5)*c.x - vUv.x) + vB*((id.y + 0.5)*c.y - vUv.y), g);
+        if (word.x > 0.01 && h > (vFace == 4 ? 0.30 : 0.07)) { PLAY = uPlay*(1.0 - word.x); return vec4(mix(uWarmC, uWarmC*vec3(1.0, 1.18, 1.5), h3(id)*h3(id))*(0.35 + 0.95*g)*(vFace == 4 ? 0.62 : 1.0), word.x*0.98); }
+        if (vFace == 4) return vec4(0.0);
+      }
       float passed = smoothstep(uFront - 3.0, uFront + 3.0, vC.z + (g - 0.5)*34.0), flash = uFlash*passed*exp(-max(vC.z + (g - 0.5)*34.0 - uFront, 0.0)*0.022);
-      float off = step(fract(vM.x*0.6180)*0.72 + g*0.28, uOff);
-      if (vC.z > uWarmZ && h3(id) < uWarm) return vec4(uWarmC, (0.55 + 0.45*g)*passed);
-      return vec4(uScreen*(1.0 + 1.6*flash), step(h, uOcc)*(0.25 + 0.75*g*g)*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*passed*(1.0 - off));
+      float off = step(fract(vM.x*0.6180)*0.72 + g*0.28, uOff); if (vFace == 0 && id.y >= uRows) off = 1.0;
+      if (vC.z > uWarmZ && h3(id) < uWarm) PLAY = 0.0; if (vC.z > uWarmZ && h3(id) < uWarm) return vec4(uWarmC, (0.55 + 0.45*g)*passed);
+      return vec4(uScreen*(1.0 + 1.6*flash), step(h, uOcc)*(0.25 + 0.75*g*g)*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*passed*(1.0 - off)*word.y*(1.0 - uBeat.y*(0.5 - 0.5*cos(6.2832*(uBeat.x + (1.0 - uBeat.z)*fract(vM.x*0.371) + vC.z*0.0022)))));   // beat: phase, depth, and how far the towers have fallen into step
     }
     void main() {
+      vec3 glowing = vec3(0.0);
       vec3 v = vW - uEye; float far = length(v); v /= far;
       vec2 fw = max(fwidth(vUv), 1e-4);
       float kind = vM.y, tone = kind > 0.5 && kind < 1.5 ? vE.a : 1.0, fine = uRough > 0 ? 0.0 : 1.0 - smoothstep(0.04, 0.35, max(fw.x, fw.y)), seed = vM.x*3.7 + float(vFace);
-      vec3 n = vN, col; bool steel = kind > 1.5;
+      vec3 n = vN, col; bool steel = kind > 1.5 && (kind < 4.5 || (kind > 7.0 && kind < 19.5)), paint = kind > 4.5 && kind < 7.0;
       if (kind > 2.5 && kind < 3.5) {                              // a light: its own colour, a little softer toward its rim
         o = vec4(mix(hazeCol(v), vE.rgb*vE.a, exp(-uAir.x*far*0.8)), 0.95); return;
       }
       // ---- the surface: stains that ran down for years, pour lines, chipped and paler edges
       vec2 at = vUv + seed*7.0;
-      float big = vn(at*0.11), mid = vn(TURN*at*0.9), small = mix(0.5, vn(TURN*at.yx*7.0), fine);
+      bool plain = (steel || paint) && fw.x > 0.045 && kind < 9.5;            // a railing or a wet shirt far down the street: no need to look closely
+      float big = plain ? 0.5 : vn(at*0.11), mid = plain ? 0.5 : vn(TURN*at*0.9), small = fine > 0.01 ? mix(0.5, vn(TURN*at.yx*7.0), fine) : 0.5;
       vec2 e = min(vUv, vSize - vUv); float edge = min(e.x, e.y);
-      float run = vn(vec2(at.x*1.7, at.y*0.06)), low = exp(-vUv.y*0.25);
+      float run = plain ? 0.5 : vn(vec2(at.x*1.7, at.y*0.06)), low = exp(-vUv.y*0.25);
       if (steel) {
-        float brush = mix(0.5, vn(vec2(at.x*3.0, at.y*46.0)), fine);
+        float brush = fine > 0.01 ? mix(0.5, vn(vec2(at.x*3.0, at.y*46.0)), fine) : 0.5;
         col = vec3(0.052, 0.058, 0.062)*(0.55 + 0.5*mid + 0.4*brush);
         col += vec3(0.10, 0.11, 0.115)*smoothstep(0.03, 0.0, edge + 0.02*small)*step(fw.x, 0.03);
       } else {
@@ -138,25 +171,34 @@ window.WorldSets = function (W) {
         if (fine > 0.3 && fw.x < 0.1) n = normalize(n - (vT*(vn(TURN*(at.yx + vec2(0.0, 0.05))*7.0) - small) + vB*(vn(TURN*(at.yx + vec2(0.05, 0.0))*7.0) - small))*0.30*(1.0 - smoothstep(0.015, 0.10, max(fw.x, fw.y))));
       }
       col *= tone;
+      if (paint) col *= vE.rgb*vE.a; else if (kind < 1.5) col *= vE.rgb;
+      if (kind > 5.5 && kind < 7.0) col *= mix(0.80, 0.42 + 0.76*abs(fract(vUv.y/0.13) - 0.5)*2.0, 1.0 - smoothstep(0.02, 0.08, fw.y));
+      if (kind > 19.5) {                                        // a painted board, with the light of its own tube on it
+        float n = kind - 20.0, t = 0.0; vec2 q = vUv/vSize;
+        if (vFace == 0) t = textureGrad(uPics, (vec2(mod(floor(n/4.0), 4.0), 2.0) + vec2(q.x, (mod(n, 4.0) + 1.0 - q.y)*0.25))/vec2(4.0, 3.0), dFdx(q)/vec2(4.0, 12.0), dFdy(q)/vec2(4.0, 12.0)).r;
+        col = mix(col*vE.rgb*1.6, vec3(0.16, 0.15, 0.13), t); glowing = vE.a*mix(vE.rgb*0.16, vec3(0.95, 0.90, 0.78), t)*(vFace == 0 ? 0.55 + 0.45*q.y : 0.0);
+      }
       vec3 albedo = col;
       // ---- light: a trace of sky, the street of windows, one key, the lamps
       vec3 lit = uAmb*(0.55 + 0.45*n.y) + uStreet*exp(-max(vW.y, 0.0)*0.016)*(1.0 - 0.6*abs(n.z)) + uKeyC*max(dot(n, uKeyD), 0.0);
       vec3 lamps = lampLight(vW, n, 0.12), refl = reflect(v, n);
-      col = albedo*(lit + lamps*6.0);
+      col = albedo*(lit + lamps*6.0) + glowing;
       if (steel) for (int i = 0; i < 3; i++) if (uLamp[i].w > 0.0) {
         vec3 l = uLamp[i].xyz - vW; float d2 = dot(l, l), f = 1.0/(1.0 + d2/(uLamp[i].w*uLamp[i].w));
         col += uLampC[i]*f*f*(0.9*pow(max(dot(refl, l/sqrt(d2)), 0.0), 40.0) + 0.05*pow(max(dot(refl, l/sqrt(d2)), 0.0), 5.0));
       }
       col += uKeyC*(steel ? 0.5 : 0.04)*pow(max(dot(refl, uKeyD), 0.0), steel ? 30.0 : 6.0);
       // ---- windows
-      if (kind > 0.5 && kind < 1.5 && vFace < 4) {
-        vec2 g = vUv/vM.zw, w = fw/vM.zw, id = floor(g), q = fract(g);
+      if (kind > 0.5 && kind < 1.5 && (vFace < 4 || (vFace == 4 && uWordK.x > 0.0))) {
+        PLAY = uPlay; vec2 cs = cellSize(), g = vUv/cs, w = fw/cs, id = floor(g), q = fract(g);
         const vec2 A = vec2(0.17, 0.20), B = vec2(0.83, 0.86);
         float cov = clamp(bar(g.x, w.x, A.x, B.x)*bar(g.y, w.y, A.y, B.y), 0.0, 1.0), blend = smoothstep(0.45, 1.3, max(w.x, w.y));
+        if (vFace == 4) cov *= spell(vW, 0.5).x;                       // up here a roof only has lights when the word needs them
         vec4 li = window(id);
         vec3 mean = uScreen*uOcc*0.38*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*smoothstep(uFront - 17.0, uFront + 17.0, vC.z)*(1.0 - smoothstep(0.0, 1.0, (uOff - fract(vM.x*0.618)*0.72)/0.28));
         mean = mix(mean, uWarmC*0.75, max(uWarm, 0.0)*step(uWarmZ, vC.z));
-        float near = smoothstep(0.075, 0.035, max(w.x, w.y));       // close enough to see into
+        if (uWordK.x > 0.0 && blend > 0.0) { vec2 s = spell(vW, 0.5); mean = mix(vFace == 4 ? vec3(0.0) : mean*s.y, uWarmC*0.95, s.x); }
+        float near = vFace == 4 ? 0.0 : smoothstep(0.075, 0.035, max(w.x, w.y));       // close enough to see into
         vec3 glass = vec3(0.010, 0.013, 0.014) + hazeCol(refl)*0.35 + li.rgb*li.a*0.85 + uPane*(1.0 - li.a);
         if (near > 0.0 && uRough == 0) {
           vec3 r = vec3(dot(v, vT), dot(v, vB), -dot(v, vN)); r.z = max(r.z, 0.02);
@@ -168,26 +210,27 @@ window.WorldSets = function (W) {
           } else if (uHer.w > 1.5 && li.a == 1.0 && li.rgb == uHerC) discard;
           else {
             vec2 c = (in_ - a)/(b - a);                             // the far wall of the room, with the reel thrown across it
-            vec3 p = vec3(in_, 0.0); float tz = mix(3.4, 0.55, uPlay)/r.z;
-            vec2 hit = in_ + r.xy*tz, rm = (hit - a + 0.55*(1.0 - uPlay))/(b - a + 1.1*(1.0 - uPlay));
+            vec3 p = vec3(in_, 0.0); float tz = mix(3.4, 0.55, PLAY)/r.z;
+            vec2 hit = in_ + r.xy*tz, rm = (hit - a + 0.55*(1.0 - PLAY))/(b - a + 1.1*(1.0 - PLAY));
             float inside = step(0.0, rm.x)*step(rm.x, 1.0)*step(0.0, rm.y)*step(rm.y, 1.0);
             vec4 reel = pic(0.0, clamp(rm + vec2(0.012*sin(uTime*2.1 + 0.0), 0.0), 0.0, 1.0));
             float bars = step(abs(rm.y - 0.245), 0.050*(0.12 + abs(sin(floor(rm.x*34.0)*1.9 + uTime*9.0)*sin(floor(rm.x*34.0)*0.7 - uTime*5.3)))*smoothstep(0.5, 0.30, abs(rm.x - 0.5)))*step(fract(rm.x*34.0), 0.55);
-            vec3 play = mix(vec3(0.42)*exp(-dot(rm - vec2(0.5, 0.55), rm - vec2(0.5, 0.55))*1.6), reel.rgb*1.15 + bars*0.9*step(0.17, rm.y), uPlay);
-            vec3 wall = mix(vec3(0.16 + 0.22*exp(-abs(rm.y - 0.5)*2.0))*mix(1.0, 0.5, uPlay), play, inside);
+            vec3 play = mix(vec3(0.42)*exp(-dot(rm - vec2(0.5, 0.55), rm - vec2(0.5, 0.55))*1.6), reel.rgb*1.15 + bars*0.9*step(0.17, rm.y), PLAY);
+            vec3 wall = mix(vec3(0.16 + 0.22*exp(-abs(rm.y - 0.5)*2.0))*mix(1.0, 0.5, PLAY), play, inside);
             vec3 idle = vec3(0.10, 0.10, 0.10);
-            room = mix(li.rgb, vec3(dot(li.rgb, vec3(0.3, 0.6, 0.1))), 0.30)*(0.25 + 0.75*li.a)*step(0.01, li.a)*mix(1.5, 1.05, uPlay)*wall + vec3(0.006, 0.008, 0.009) + uPane*(1.0 - li.a)*(0.80 + 0.35*c.y);
-            float bar_ = smoothstep(0.018, 0.010, abs(c.x - 0.5)) ; room *= 1.0 - 0.92*bar_*(1.0 - uPlay);      // the frame of the window; those that play have one pane
+            room = mix(li.rgb, vec3(dot(li.rgb, vec3(0.3, 0.6, 0.1))), 0.30)*(0.25 + 0.75*li.a)*step(0.01, li.a)*mix(1.5, 1.05, PLAY)*wall + vec3(0.006, 0.008, 0.009) + uPane*(1.0 - li.a)*(0.80 + 0.35*c.y);
+            float bar_ = smoothstep(0.018, 0.010, abs(c.x - 0.5)) ; room *= 1.0 - 0.92*bar_*(1.0 - PLAY);      // the frame of the window; those that play have one pane
             room += hazeCol(refl)*0.25*uGlass + vec3(0.5, 0.62, 0.6)*0.012*smoothstep(0.35, 0.65, vn(at*0.4 + refl.xy*3.0));
           }
           vec3 wide = mix(col, glass, cov);
+          if (kind > 1.1) room *= 1.0 - 0.94*max(smoothstep(0.030, 0.018, abs(fract(m.x/0.22) - 0.5)*0.22), smoothstep(0.034, 0.022, abs(fract(m.y/0.62) - 0.5)*0.62));      // the grille
           float open = step(A.x, q.x)*step(q.x, B.x)*step(A.y, q.y)*step(q.y, B.y);
           float sill = smoothstep(0.0, 0.14, A.y*vM.w - m.y)*exp(-max(A.y*vM.w - m.y, 0.0)*1.2)*step(A.x - 0.02, q.x)*step(q.x, B.x + 0.02);
           vec3 closeUp = mix(col + albedo*li.rgb*li.a*0.5*sill, room, open);
           col = mix(wide, closeUp, near);
         } else col = mix(col, mix(glass, vec3(0.010, 0.013, 0.014) + mean*0.85, blend), cov);
       }
-      if (kind > 9.5 && vFace == 0) {                                 // a screen: dark glass in a steel rim
+      if (kind > 9.5 && kind < 19.5 && vFace == 0) {                                 // a screen: dark glass in a steel rim
         vec2 rim = vec2(min(0.05*min(vSize.x, vSize.y), 0.06)), q = (vUv - rim)/(vSize - 2.0*rim);
         if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
           vec4 p = pic(kind - 10.0, q);
@@ -203,7 +246,9 @@ window.WorldSets = function (W) {
   // a shader that can cut holes makes the GPU shade what is hidden, so only the wall with her window uses it
   const cityProg = W.program(cityVS, cityFS.replace('discard', 'room = vec3(0.0)')), holeProg = W.program(cityVS, cityFS);
   const boxMesh = W.mesh(cityProg, BOX, { divisor: 1 });
-  const keepBoxes = data => W.mesh(cityProg, BOX, { divisor: 1, data });
+  const blank = W.texture(1, 1, { data: new Uint8Array(4) }), NONE = M.id();
+  /** solids that never change; `drums` are the same instances drawn as ten-sided drums */
+  const keepBoxes = (data, drums) => Object.assign(W.mesh(cityProg, BOX, { divisor: 1, data }), { drums: drums?.length ? W.mesh(cityProg, BOX, { divisor: 1, data: drums }) : null });
   /** how the air and the light of this scene are; every solid, the sky and the ground share it */
   const air = o => ({ uHaze: o.haze || [0.02, 0.03, 0.028], uSun: M.norm(o.sun || [0, 0.02, -1]), uAir: [o.fog ?? 0.004, o.thin ?? 0.012, o.spread ?? 6, o.floor ?? 0.25] });
   function boxes(cam, data, o) {
@@ -212,10 +257,14 @@ window.WorldSets = function (W) {
     solidState();
     if (live) boxMesh.update(data);
     gl.enable(gl.CULL_FACE); gl.cullFace(cam.flip ? gl.FRONT : gl.BACK);
-    (o.her?.[3] > 1.5 ? holeProg : cityProg).use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures, uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
-      uStreet: o.street || [0, 0, 0], uWarmC: o.warmC || [1.0, 0.62, 0.27], uHerC: o.herC || [1.0, 0.62, 0.27], uHer: o.her || [0, 0, 0, 0], uVary: o.vary ?? 0, uFront: o.front ?? -1e5, uOff: o.off ?? -1, uOcc: o.occ ?? 0.8,
-      uWarm: o.warm ?? -1, uWarmZ: o.warmZ ?? -1e5, uCount: o.count ?? -1, uPlay: o.play ?? 0, uTime: o.time ?? 0, uFlash: o.flash ?? 0, uGlass: o.glass ?? 1, uRough: cam.flip ? 1 : 0 });
-    (live ? boxMesh : data).instanced(36, gl.TRIANGLES);
+    const cityLast = o.her?.[3] > 1.5 ? holeProg : cityProg;
+    cityLast.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures, uWord: o.word?.map || blank, uWordVP: o.word?.vp || NONE, uWordK: o.word ? [1, o.word.reach, o.word.dim, 0] : [0, 0, 0, 0], uWordAt: o.word?.at || [0, 0, 0], uLean: o.lean ?? 0, uBeat: o.beat || [0, 0, 1], uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
+      uStreet: o.street || [0, 0, 0], uWarmC: o.warmC || [1.0, 0.62, 0.27], uHerC: o.herC || [1.0, 0.62, 0.27], uHer: o.her || [0, 0, 0, 0], uVary: o.vary ?? 0, uFront: o.front ?? -1e5, uOff: o.off ?? -1, uRows: o.rows ?? 1e5, uOcc: o.occ ?? 0.8,
+      uWarm: o.warm ?? -1, uWarmZ: o.warmZ ?? -1e5, uCount: o.lit ? 1 : -1, uLit: o.lit || [0, 0, 0, 0, 0], uPlay: o.play ?? 0, uTime: o.time ?? 0, uFlash: o.flash ?? 0, uGlass: o.glass ?? 1, uRough: cam.flip ? 1 : 0 });
+    const run = drum => { cityLast.set({ uRound: drum }); };
+    if (o.drums) { run(5); boxMesh.instanced(60, gl.TRIANGLES); gl.disable(gl.CULL_FACE); return; }
+    run(0); (live ? boxMesh : data).instanced(18, gl.TRIANGLES);
+    if (data.drums) { run(o.far ? 3 : 5); data.drums.instanced(o.far ? 36 : 60, gl.TRIANGLES); }
     gl.disable(gl.CULL_FACE);
   }
 
@@ -319,9 +368,9 @@ window.WorldSets = function (W) {
     wireMesh.instanced();
   }
 
-  /* ---------- flat pictures: bare trees, painted once ---------- */
+  /* ---------- flat pictures: two bare trees, a neem and a peepal, painted once ---------- */
   const treePics = (() => {
-    const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+    const c = document.createElement('canvas'); c.width = 4096; c.height = 1024;
     const g = c.getContext('2d'), rnd = n => { const x = Math.sin(n*127.1 + 311.7)*43758.5453; return x - Math.floor(x); };
     let n = 0; g.strokeStyle = '#fff'; g.lineCap = 'round';
     const limb = (x, y, a, len, wide, deep) => {
@@ -332,14 +381,20 @@ window.WorldSets = function (W) {
       for (let i = 0; i < kids; i++) limb(x2, y2, a + (i - (kids - 1)/2)*0.62 + (rnd(n++) - 0.5)*0.5, len*(0.66 + 0.2*rnd(n++)), wide*0.62, deep - 1);
     };
     [[512, 1.52, 11], [1536, 1.62, 47]].forEach(([x, a, seed]) => { n = seed; limb(x, 1024, a, 235, 34, 8); });
-    return W.texture(2048, 1024, { data: new Uint8Array(g.getImageData(0, 0, 2048, 1024).data.buffer), mips: true });
+    [[2560, 1.56, 83, 5200, 9, 16], [3584, 1.50, 131, 2600, 17, 15]].forEach(([x, a, seed, leaves, long, wide]) => {
+      n = seed; limb(x, 1024, a, 205, 44, 6);
+      g.fillStyle = '#fff';                                     // the crown: clumps of leaves, with sky between them
+      for (let i = 0; i < leaves; i++) { const c = Math.floor(rnd(i*3 + seed)*26), ca = rnd(c + seed*7)*6.283, cr = Math.sqrt(rnd(c + seed*9)), cx = x + Math.cos(ca)*cr*330, cy = 395 + Math.sin(ca)*cr*250, b = rnd(i*5 + seed)*6.283, r = Math.pow(rnd(i*7 + seed), 0.6)*118;
+        g.save(); g.translate(cx + Math.cos(b)*r, cy + Math.sin(b)*r*0.8); g.rotate(rnd(i*11)*6.283); g.beginPath(); g.ellipse(0, 0, long, wide*0.55, 0, 0, 7); g.fill(); g.restore(); }
+    });
+    return W.texture(4096, 1024, { data: new Uint8Array(g.getImageData(0, 0, 4096, 1024).data.buffer), mips: true });
   })();
   const cardProg = W.program(`
     uniform mat4 uVP; uniform vec3 uRight; in vec3 aP; in vec3 aS; out vec2 vQ; out vec3 vW; flat out float vI;
     void main() { ${quad} vQ = q; vI = aS.z; vW = aP + uRight*(q.x - 0.5)*aS.x + vec3(0.0, q.y*aS.y, 0.0); gl_Position = uVP*vec4(vW, 1.0); }`, `${W.LAMPS}${AIR}
     uniform sampler2D uTex; in vec2 vQ; in vec3 vW; flat in float vI; out vec4 o;
     void main() {
-      vec2 uv = vec2((vI + vQ.x)*0.5, 1.0 - vQ.y);
+      vec2 uv = vec2((vI + vQ.x)*0.25, 1.0 - vQ.y);
       if (texture(uTex, uv).a < 0.35) discard;
       vec3 v = vW - uEye; float far = length(v); v /= far;
       o = vec4(mix(vec3(0.004) + lampLight(vW, vec3(0.0, 0.0, 1.0), 0.8)*0.10, hazeCol(v), hazeAmt(v, far)), 0.5);
@@ -354,7 +409,7 @@ window.WorldSets = function (W) {
 
   /* ---------- what the screens show: eight pictures, painted once ---------- */
   const pictures = (() => {
-    const N = 512, c = document.createElement('canvas'); c.width = N*4; c.height = N*2;
+    const N = 512, c = document.createElement('canvas'); c.width = N*4; c.height = N*3;
     const g = c.getContext('2d'), say = window.WORLD_WORDS, rnd = n => { const x = Math.sin(n*127.1 + 311.7)*43758.5453; return x - Math.floor(x); };
     const MONO = 'Consolas, "SF Mono", Menlo, monospace', SANS = '"Public Sans", "Segoe UI", sans-serif';
     const cell = (i, draw) => { g.save(); g.translate((i % 4)*N, Math.floor(i/4)*N); g.beginPath(); g.rect(0, 0, N, N); g.clip(); g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.fillStyle = g.strokeStyle = '#fff'; draw(); g.restore(); };
@@ -397,7 +452,13 @@ window.WorldSets = function (W) {
     cell(7, () => {                                             // solution.3: the public wall, rows of it
       for (let r = 0; r < 9; r++) { g.globalAlpha = 0.25; g.fillRect(24, 40 + r*52, 464, 2); g.globalAlpha = 0.8; let x = 24; for (const w of [70, 150, 120, 70]) { g.fillRect(x, 58 + r*52, w*(0.45 + 0.5*rnd(r*9 + w)), 12); x += w + 18; } }
     });
-    const t = W.texture(N*4, N*2, { data: new Uint8Array(g.getImageData(0, 0, N*4, N*2).data.buffer), mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    say.signs.forEach((text, i) => {                            // the third row: the boards of the street, four to a square
+      if (i % 4 === 0) cell(8 + i/4, () => {});
+      g.save(); g.translate(Math.floor(i/4)*N, N*2 + (i % 4)*N/4); g.beginPath(); g.rect(2, 2, N - 4, N/4 - 4); g.clip(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '400 84px "Tiro Devanagari Hindi", "Nirmala UI", serif'; const k = Math.min(1.35, (N - 60)/g.measureText(text).width); g.translate(N/2, N/8 + 6); g.scale(k, Math.min(k, 1)); g.lineWidth = 3; g.strokeStyle = '#fff'; g.fillText(text, 0, 0); g.strokeText(text, 0, 0);
+      g.restore();
+    });
+    const t = W.texture(N*4, N*3, { data: new Uint8Array(g.getImageData(0, 0, N*4, N*3).data.buffer), mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
     if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
   })();
@@ -415,6 +476,33 @@ window.WorldSets = function (W) {
     glowMesh.update(data);
     glowProg.use({ uView: cam.view, uProj: cam.proj });
     glowMesh.instanced();
+  }
+
+  /* ---------- gap.1: the money. Tens of thousands of lights, each from its own window to the wire, and away ---------- */
+  const floodProg = W.program(`
+    uniform mat4 uVP; uniform vec2 uRes; uniform float uTime, uPower, uWireX, uWireY; out vec4 vC; out vec2 vU;
+    ${W.HASH}
+    vec3 at(float i, float u, vec4 h) {
+      float side = h.x < 0.5 ? -1.0 : 1.0, join = min(1.0, u/0.5), e = join*join*(3.0 - 2.0*join), run = max(0.0, u - 0.36)/0.64;
+      vec3 from = vec3(side*21.5, 9.0 + 135.0*h.y*h.y, 40.0 - 900.0*pow(h.z, 1.5));
+      float a = h.w*6.2832 + u*7.0, r = (1.0 + 6.0*h11(i*1.7))*(1.0 - 0.55*run);
+      vec3 to = vec3(uWireX + cos(a)*r, uWireY + sin(a)*r*0.8, from.z);
+      return vec3(mix(from.x, to.x, e), mix(from.y, to.y, pow(join, 1.7)) + 9.0*sin(3.1416*join)*(1.0 - join), from.z - 22.0*e - 700.0*run*run);
+    }
+    void main() {
+      float i = float(gl_InstanceID); vec4 h = vec4(h11(i*0.731 + 1.0), h11(i*1.377 + 5.0), h11(i*2.113 + 9.0), h11(i*3.071 + 13.0));
+      float life = 3.0 + 2.2*h11(i*0.917 + 3.0), u = fract(uTime/life + h.w), born = uTime - u*life;
+      vec4 a = uVP*vec4(at(i, u, h), 1.0), b = uVP*vec4(at(i, max(0.0, u - 0.022 - 0.03*u), h), 1.0);
+      if (born < 0.0 || h11(i*4.7) > uPower || a.w < 1.0 || b.w < 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      vec2 d = (a.xy/a.w - b.xy/b.w)*uRes; float l = length(d); d = l > 0.5 ? d/l : vec2(0.0, 1.0);
+      float side = float(gl_VertexID & 1)*2.0 - 1.0, size = clamp(0.16*uRes.y/a.w, 1.1*uRes.y/1080.0, 9.0*uRes.y/1080.0); bool tip = gl_VertexID > 1;
+      vec4 p = tip ? a : b; p.xy += (vec2(-d.y, d.x)*side + d*(tip ? 1.0 : -1.0))*size*2.0/uRes*p.w;
+      vC = vec4(mix(vec3(0.42, 1.0, 0.67), vec3(0.80, 1.0, 0.88), h11(i*6.1)), (0.35 + 0.65*h.x)*smoothstep(0.0, 0.05, u)*smoothstep(1.0, 0.85, u)*mix(1.0, 0.075, smoothstep(0.30, 0.52, u))); vU = vec2(side, tip ? 1.0 : 0.0); gl_Position = p;
+    }`, `in vec4 vC; in vec2 vU; out vec4 o; void main() { o = vec4(vC.rgb*vC.a*exp(-vU.x*vU.x*3.0)*(0.15 + 0.85*vU.y*vU.y), 0.0); }`);
+  function flood(cam, { time, power, x, y }) {
+    additive(true);
+    floodProg.use({ uVP: cam.vp, uRes: cam.res, uTime: time, uPower: power, uWireX: x, uWireY: y });
+    gl.bindVertexArray(emptyVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round(24000*cam.quality));
   }
 
   /* ---------- lines ---------- */
@@ -525,7 +613,23 @@ window.WorldSets = function (W) {
     };
     still(4, [1, 1, 'short'], 'none'); still(5, [1, 1, 'short'], 'front');
     TEN.forEach((who, k) => still(6 + k, who, 'side'));
-    still(16, [0.86, 1.06, 'braid'], 'phone');                   // Meera
+    // Meera, from behind, in her own colours: the only figure we ever come close to
+    g.save(); g.translate(16*w + w/2, 0); g.lineCap = g.lineJoin = 'round';
+    const shape = (colour, draw) => { g.fillStyle = colour; g.beginPath(); draw(); g.fill(); }, line = (colour, width, pts) => { g.strokeStyle = colour; g.lineWidth = width; g.beginPath(); g.moveTo(...pts[0]); if (pts.length === 4) g.bezierCurveTo(...pts[1], ...pts[2], ...pts[3]); else pts.slice(1).forEach(p => g.lineTo(...p)); g.stroke(); };
+    line('#4c5a66', 30, [[-15, 400], [-17, 492]]); line('#4c5a66', 30, [[15, 400], [17, 492]]);
+    line('#7c94a4', 21, [[-45, 140], [-62, 190], [-60, 235], [-44, 286]]); line('#8a5c40', 14, [[-46, 280], [-36, 306]]);                                                 // the arm that hangs
+    line('#7c94a4', 22, [[45, 140], [62, 176], [66, 206]]); line('#a06c4a', 14, [[66, 206], [74, 184], [64, 160]]); for (const y of [190, 196]) line('#e0b060', 2.5, [[63, y], [79, y - 5]]);      // the arm that holds the phone, two bangles
+    shape('#7c94a4', () => { g.moveTo(-13, 110); g.bezierCurveTo(-34, 116, -54, 122, -54, 146); g.bezierCurveTo(-52, 190, -38, 214, -36, 240); g.bezierCurveTo(-40, 300, -52, 350, -58, 412); g.quadraticCurveTo(0, 428, 58, 412); g.bezierCurveTo(52, 350, 40, 300, 36, 240); g.bezierCurveTo(38, 214, 52, 190, 54, 146); g.bezierCurveTo(54, 122, 34, 116, 13, 110); });      // a plain kurta
+    line('#64798a', 3, [[-20, 214], [-10, 250], [-14, 300], [-26, 400]]); line('#64798a', 3, [[22, 214], [12, 250], [16, 300], [28, 400]]);
+    line('#d8a24c', 17, [[-40, 122], [-22, 146], [18, 146], [38, 121]]); line('#d8a24c', 15, [[-39, 124], [-47, 180], [-42, 240], [-50, 318]]); line('#b8832f', 3, [[-34, 130], [-41, 180], [-36, 240], [-44, 316]]);      // a dupatta over both shoulders
+    shape('#8a5c40', () => { g.moveTo(-11, 84); g.lineTo(-13, 118); g.quadraticCurveTo(0, 126, 13, 118); g.lineTo(11, 84); });
+    shape('#8a5c40', () => { g.ellipse(27, 72, 5, 9, 0.2, 0, 7); });                                                                  // an ear, turned a little to the screen
+    shape('#2c1d17', () => { g.moveTo(4, 27); g.bezierCurveTo(34, 26, 34, 58, 26, 78); g.bezierCurveTo(20, 98, 8, 104, 0, 104); g.bezierCurveTo(-18, 104, -30, 88, -29, 62); g.bezierCurveTo(-28, 36, -14, 27, 4, 27); });
+    for (let k = 0; k < 9; k++) line(k % 2 ? '#5a3d2f' : '#432d23', 1.8, [[2 + k*0.8, 29], [-26 + k*5.6, 46], [-23 + k*5, 78], [-3 + k*0.8, 100]]);
+    for (let k = 0; k < 11; k++) { const s = 12 - k*0.55; shape(k % 2 ? '#3a261d' : '#523729', () => { g.ellipse(-2 + (k % 2 ? 3 : -3), 104 + k*11.5, s, 9, k % 2 ? 0.55 : -0.55, 0, 7); }); }         // one long plait
+    shape('#c0392b', () => { g.ellipse(-2, 233, 7, 5, 0, 0, 7); }); shape('#2c1d17', () => { g.moveTo(-8, 236); g.lineTo(-3, 258); g.lineTo(4, 236); });
+    g.save(); g.translate(62, 146); g.rotate(0.10); g.fillStyle = '#20242a'; g.fillRect(-15, -30, 30, 60); g.restore();
+    g.restore();
     return W.texture(w*POSES, h, { data: new Uint8Array(g.getImageData(0, 0, w*POSES, h).data.buffer), mips: true });
   }
   const figures = figureAtlas();
@@ -547,6 +651,10 @@ window.WorldSets = function (W) {
       }
       float near = vPose > 3.5 && vPose < 4.5 ? 0.0 : exp(-far*far*22.0);
       o = vec4(vec3(0.008, 0.009, 0.010) + uRimC*vLit*near*(own*1.1 + 0.05) + uSideC*side*(0.45 + 0.55*(1.0 - vQ.y)), 1.0);
+      if (vPose > 15.5) {                                       // she is seen: the lamp on her left, her phone on the other shoulder, the hair, the arm
+        vec3 cloth = pow(texture(uTex, uv).rgb, vec3(1.8)); float x = vQ.x*2.0 - 1.0;
+        o.rgb += cloth*(uSideC*(0.16 + 0.75*smoothstep(0.25, -0.35, x)) + uRimC*vLit*(0.80*exp(-far*far*26.0) + 0.12*exp(-far*far*5.0)));
+      }
     }`);
   const figureMesh = W.mesh(figureProg, [['aP', 3], ['aH', 1], ['aPose', 1], ['aLit', 1], ['aW', 1]], { divisor: 1 });
   /** data: [x, y, z, tall, pose, own light, width]...; life: sway, lantern lift, time; side, light: where another light grazes them from */
@@ -634,6 +742,15 @@ window.WorldSets = function (W) {
     if (name === 'verified') answer(['#06110c', '#123a28'], '#d9ffe9', say.verified, ['tick', 'tick', 'tick'], 172);
     if (name === 'unverified') answer(['#120d04', '#4a3208'], '#ffdca0', say.unverified, ['tick', 'ask', 'tick'], 196);
     if (name === 'danger') answer(['#2a0304', '#c4140f'], '#fff1ea', say.danger, ['ask', 'ask', 'cross'], 190);
+    if (name === 'question' || name === 'yes') {
+      head('#0c0e11');
+      put(say.question.ask, w/2, 480, 92, { font: SERIF, weight: 400, align: 'center', wide: w - 110, lead: 1.12 });
+      [[say.question.yes, 960, name === 'yes'], [say.question.no, 1160, false]].forEach(([text, y, on]) => {
+        round(90, y, w - 180, 160, 80); g.fillStyle = on ? '#ffb45e' : 'rgba(255,255,255,0.08)'; g.fill(); g.lineWidth = 5; g.strokeStyle = on ? '#ffb45e' : '#8d887c'; g.stroke();
+        put(text, w/2, y + 102, 66, { weight: 700, align: 'center', colour: on ? '#1a0d02' : BONE });
+      });
+      mark('#ffffff');
+    }
     if (name === 'stop') {
       const grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, '#ffd4a4'); grad.addColorStop(1, '#f5ad6c');
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
@@ -649,7 +766,7 @@ window.WorldSets = function (W) {
     if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
   }
-  const painted = new Map(['reel', 'ask', 'verified', 'unverified', 'danger', 'stop'].map(name => [name, paintScreen(name)]));
+  const painted = new Map(['reel', 'ask', 'verified', 'unverified', 'danger', 'question', 'yes', 'stop'].map(name => [name, paintScreen(name)]));
 
   const phoneProg = W.program(`
     uniform mat4 uVP, uModel; uniform vec4 uBulge, uBump; uniform float uLift;
@@ -748,5 +865,5 @@ window.WorldSets = function (W) {
     phoneMesh.draw();
     gl.colorMask(true, true, true, true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true);
   }
-  return { boxes, keepBoxes, sky, mirror, ground, wire, trees, phone, rain, glows, lines, glyphs, idOf, people };
+  return { boxes, keepBoxes, sky, mirror, ground, wire, flood, trees, phone, rain, glows, lines, glyphs, idOf, people };
 };

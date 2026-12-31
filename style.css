@@ -10,8 +10,8 @@
   --vw: 1vw;
   --vh: 1vh;
   --bone: #ece8dd;
-  --ash: #cbc6ba;
-  --dim: #b3aea3;
+  --ash: #d8d3c7;
+  --dim: #c2bdb1;
   --code: #5cc977;
   --lead: #dcffe5;
   --serif: "Gloock", Georgia, serif;
@@ -29,17 +29,18 @@ body {
   cursor: default;
 }
 #world { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-/* The first visit compiles the pictures: one quiet line in the dark. It breathes on the compositor, so it keeps
-   moving while the page is busy, and it waits a second so that a quick load never shows it. */
-#preparing { position: fixed; inset: 0; margin: 0; display: grid; place-content: center; pointer-events: none; font: min(1.5vw, 2.67vh) var(--mono); letter-spacing: .5em; color: var(--code); opacity: 0; animation: breathe 2.8s ease-in-out 1s infinite; }
-@keyframes breathe { 0%, 100% { opacity: .2; } 50% { opacity: .75; } }
+/* The first visit compiles the pictures. The words breathe on the compositor, so they keep moving while the page is
+   busy; the wire at the foot fills as each picture is ready. */
+#preparing { position: fixed; inset: 0; margin: 0; display: grid; place-content: center; text-align: center; font: max(18px, min(1.9vw, 3.4vh))/1.8 var(--mono); color: var(--code); }
+#preparing span:first-child { animation: breathe 2.8s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { opacity: .5; } 50% { opacity: .75; } }
 
 /* ---------- where words stand: the quiet zones of docs/CUES.md ---------- */
 .frame { --u: min(var(--vw), calc(var(--vh)*1.7778)); }
 #words { position: fixed; inset: 0; pointer-events: none; }
 .zone { position: absolute; display: flex; flex-direction: column; justify-content: center; }
 /* every column of words shares one left edge, and the footer keeps it */
-.z-left { left: calc(var(--vw)*4.5); width: calc(var(--vw)*40); top: calc(var(--vh)*12); bottom: calc(var(--vh)*12); }
+.z-left { left: calc(var(--vw)*4.5); width: calc(var(--vw)*42); top: calc(var(--vh)*12); bottom: calc(var(--vh)*12); }
 .zone.head { justify-content: flex-start; } /* a column that grows downward, its headline still */
 .z-column { left: calc(var(--vw)*4.5); width: calc(var(--vw)*34); top: calc(var(--vh)*13); bottom: calc(var(--vh)*13); }
 .z-narrow { left: calc(var(--vw)*4.5); width: calc(var(--vw)*26); top: calc(var(--vh)*5); bottom: calc(var(--vh)*7); }
@@ -55,11 +56,29 @@ body {
 .frame :is(.z-top, .z-low) .src { max-width: calc(var(--u)*84); margin-top: .45em; }
 .z-holders { left: calc(var(--vw)*19); width: calc(var(--vw)*62); top: calc(var(--vh)*3); align-items: center; text-align: center; }
 .frame .z-holders .q { max-width: none; margin-top: 0; }
-.z-end { left: calc(var(--vw)*8); width: calc(var(--vw)*84); top: calc(var(--vh)*33); bottom: calc(var(--vh)*7.4); align-items: center; text-align: center; }
+.z-end { left: calc(var(--vw)*4.5); width: calc(var(--vw)*34); top: calc(var(--vh)*69); bottom: calc(var(--vh)*7); }
 .z-cut { display: none; }
-.z-corner { left: calc(var(--vw)*4.5); width: calc(var(--vw)*34); top: calc(var(--vh)*3); } /* it ends above the lit windows */
+/* slide 12: the city spells the word above; the words keep to the street under it */
+.z-refs { left: calc(var(--vw)*40); right: calc(var(--vw)*4); top: calc(var(--vh)*71); }
+.frame .z-refs .refs { width: auto; margin: 0; columns: 3; column-gap: calc(var(--u)*1.6); line-height: 1.3; white-space: nowrap; text-wrap: nowrap; }
+.frame a.qr { pointer-events: auto; display: grid; justify-items: center; width: calc(var(--vh)*36); padding-bottom: calc(var(--vh)*1.4); background: #f3efe4; color: #0b0a08; text-decoration: none; font-size: calc(var(--u)*1.6); line-height: 1.25; }
+.qr img { width: 100%; aspect-ratio: 1; }
+.qr .address { margin-top: .35em; font-size: calc(var(--u)*1.15); line-height: 1.2; white-space: pre; text-align: center; }
+/* her payment, as an app would show it; the empty triangle is where SEBI's sign should be */
+.frame .card { width: calc(var(--u)*31); box-sizing: border-box; padding: calc(var(--u)*1.3) calc(var(--u)*1.7) calc(var(--u)*.8); background: #f3efe4; color: #14120e; }
+.frame .card p { text-shadow: none; text-align: left; white-space: nowrap; text-wrap: nowrap; }
+.card .top { font-size: calc(var(--u)*1.5); }
+.card .payee { margin-top: .35em; font-size: calc(var(--u)*2.05); font-weight: 650; }
+.card .id { margin-top: .15em; font: calc(var(--u)*1.47) var(--mono); }
+.card .sum { margin-top: .28em; font: calc(var(--u)*5)/1.1 var(--serif); }
+.frame .card .button { margin-top: .5em; padding: .4em; background: #14120e; color: #f3efe4; font-size: calc(var(--u)*1.7); font-weight: 600; text-align: center; }
+.frame .card .mark { margin-top: .4em; font-size: calc(var(--u)*1.47); text-align: center; color: #57534a; }
+.card .missing { position: absolute; right: calc(var(--u)*1.7); top: calc(var(--u)*7.5); width: calc(var(--u)*7); overflow: visible; }
+.card .missing path { fill: none; stroke: #b3400f; stroke-width: 5.5; stroke-dasharray: 11 8; stroke-linejoin: round; }
+.qr b { font-family: var(--serif); font-weight: 400; font-size: 1.5em; line-height: 1.1; }
+.z-corner { left: calc(var(--vw)*4.5); width: calc(var(--vw)*46); top: calc(var(--vh)*3); } /* it ends above the lit windows */
 .frame .z-corner .kicker { margin-bottom: .45em; }
-.frame .z-corner .q { margin-top: .6em; }
+.frame .z-corner .q { margin-top: .6em; max-width: none; text-wrap: nowrap; }
 .frame .z-corner .src { margin-top: .5em; }
 .z-recap { left: calc(var(--vw)*4.5); width: calc(var(--vw)*52); top: calc(var(--vh)*7); bottom: calc(var(--vh)*9); }
 .z-hold { left: 0; right: 0; bottom: calc(var(--vh)*16); align-items: center; text-align: center; }
@@ -79,7 +98,7 @@ body {
 .z-left .line + .h.small { margin-top: .6em; }
 .frame .big { font-family: var(--serif); font-size: calc(var(--u)*8.4); line-height: 1.04; letter-spacing: -.008em; word-spacing: .06em; white-space: nowrap; text-shadow: 0 0 .06em #000; } /* it counts up: a wide blur repainted every frame costs frames */
 .frame .line { font-size: calc(var(--u)*2.45); line-height: 1.3; font-weight: 500; max-width: calc(var(--u)*56); margin-top: .75em; }
-.frame .q { font-size: calc(var(--u)*1.62); line-height: 1.38; color: var(--ash); max-width: calc(var(--u)*52); margin-top: 1.25em; }
+.frame .q { font-size: calc(var(--u)*1.7); line-height: 1.38; color: var(--ash); max-width: calc(var(--u)*52); margin-top: 1.25em; }
 .frame .src { font-size: calc(var(--u)*1.18); line-height: 1.45; color: var(--dim); max-width: calc(var(--u)*62); margin-top: 1.1em; }
 .frame .idea { font-family: var(--serif); font-size: calc(var(--u)*2.9); line-height: 1.22; margin-top: .75em; }
 .frame .row { font-size: calc(var(--u)*2); line-height: 1.32; font-weight: 500; margin-top: .85em; }
@@ -101,8 +120,13 @@ body {
 .z-column .q { margin-top: .5em; }
 .z-column .h + .line { margin-top: .3em; }
 .z-recap .h.small, .z-left .h.small + .line { margin-bottom: .1em; }
-.z-left .line + .h.small { margin-top: 1em; }
-.z-recap .row + .h { margin-top: .6em; }
+.frame .z-left .h.small + .line { margin-top: .35em; }
+.z-left .line + .h.small { margin-top: .75em; }
+.frame .pair .h { font-size: calc(var(--u)*3.9); } /* narrower, so that its dark stays off the lit window beside it */
+.frame .pair .line.small { max-width: calc(var(--u)*32); margin-top: .5em; }
+.frame .pair .line + .h { margin-top: .75em; }
+.frame .z-narrow .big { font-size: calc(var(--u)*5.9); }
+.z-recap :is(.row, .q) + .h { margin-top: .6em; }
 .z-recap .kicker + .q { margin-top: 0; }
 .z-recap .q + .kicker { margin-top: 1.6em; }
 .frame .z-recap .src + .h { margin-top: .75em; }
@@ -112,10 +136,11 @@ body {
 .z-recap .q { margin-top: .9em; max-width: none; }
 .z-recap .src { margin-top: .6em; max-width: none; }
 .z-left .line + .h { margin-top: .45em; }
+.z-left .line + .h1 { margin-top: .2em; }
 .z-left .h ~ .src { margin-top: 1.4em; }
 .z-column .src { margin-top: .8em; }
 .z-end .h { margin-bottom: .2em; }
-.frame .z-end .line { max-width: none; }
+.frame .z-end .line { font-size: calc(var(--u)*2); max-width: none; margin-top: .3em; }
 .z-end .h + .team, .z-end .line + .h { margin-top: 1em; }
 
 /* labels that stand at a point of the world (engine.js moves them) */
@@ -141,13 +166,25 @@ body {
 .ghost { position: fixed; z-index: 2; pointer-events: none; }
 
 /* ---------- chrome ---------- */
-.chrome { position: fixed; bottom: 2.3vh; font-size: min(1.18vw, 2.1vh); letter-spacing: .14em; text-transform: uppercase; color: #8d887f; font-variant-numeric: tabular-nums; text-shadow: 0 0 .2em #000, 0 0 .5em #000, 0 0 1em #000, 0 0 2em #000; pointer-events: none; }
+.chrome { position: fixed; bottom: 2.3vh; font-size: min(1.18vw, 2.1vh); letter-spacing: .14em; text-transform: uppercase; color: #a19c92; font-variant-numeric: tabular-nums; text-shadow: 0 0 .2em #000, 0 0 .5em #000, 0 0 1em #000, 0 0 2em #000; pointer-events: none; }
 #counter { right: 1.6vw; }
-#part { left: 4.5vw; }
+#part { left: 4.5vw; max-width: 25vw; line-height: 1.25; text-wrap: balance; } /* the longest names of the rules take two lines */
 /* the one payment, followed from slide to slide */
 .money { left: 0; right: 0; text-align: center; font-family: var(--mono); font-size: min(1.47vw, 2.62vh); letter-spacing: 0; text-transform: none; color: var(--bone); }
 .money .rest { color: transparent; text-shadow: none; }
 .page .money { position: absolute; bottom: 14px; font-size: 19px; }
+/* slide 4: the deck runs away (engine.js). It draws a footer of its own, so the true one is never changed. */
+.runaway { position: fixed; inset: 0; overflow: hidden; }
+.runaway .copies { position: absolute; inset: 0; will-change: transform; }
+.runaway .chrome { text-shadow: none; }
+.runaway .money span { background: #000; box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: .1em .4em; }
+.running .wire { filter: none; }
+.running #words { z-index: 1; } /* its laps run behind the words */
+.runaway .part { left: 4.5vw; }
+.runaway .count { right: 1.6vw; line-height: 1; padding: 0 .15em; background: #000; color: var(--bone); }
+.runaway .money { left: 4.5vw; right: 4.5vw; bottom: 5.6vh; text-align: left; line-height: 1.3; }
+.running :is(#counter, #part) { visibility: hidden; }
+.frame .mono.amber { z-index: 3; font-size: calc(var(--u)*2.9); color: #ffb84d; background: #000; padding: .5em 1.1em; box-shadow: 0 0 1.4em .7em #000; }
 /* slide 2: the headline catches the loop */
 .hijack { position: fixed; inset: 0; overflow: hidden; }
 .frame .hijack p { position: absolute; white-space: nowrap; text-wrap: nowrap; font-family: var(--serif); line-height: 1.07; color: var(--bone); }
@@ -175,5 +212,42 @@ body {
 .print body > #world { display: block; position: fixed; left: -3000px; width: 1280px; height: 720px; }
 .page { --vw: 12.8px; --vh: 7.2px; position: relative; width: 1280px; height: 720px; margin: 0 auto 24px; overflow: hidden; background: #000; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .page > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* on paper nothing is smaller than 15.5 px of a 1280 px page: about 10 pt on A4 */
+.page :is(.src, .refs) { font-size: 15.5px; }
+.foots { display: flex; justify-content: space-between; left: 57px; right: 40px; }
+.page .chrome { position: absolute; bottom: 16px; font-size: 15.5px; }
+.page:first-of-type .foots { display: none; }
+.page a.qr { top: -16px; }
+.page a.qr { width: 276px; }
+.page .qr .address { font-size: 15.5px; }
+.composed { padding: 26px 57px 0; box-sizing: border-box; }
+.composed .kicker { margin: 0 0 4px; font-size: 16px; }
+.composed > .h { font-size: 38px; line-height: 1.05; }
+.composed .grid { display: grid; gap: 14px 26px; margin-top: 14px; grid-template-columns: 1fr 1fr 1fr; }
+.composed figure { margin: 0; }
+.composed .shot { position: relative; overflow: hidden; height: 116px; }
+.composed.lead figure:not(:first-child) .shot { height: 100px; }
+.composed .shot > :is(img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.composed h3 { margin: 9px 0 3px; font: 400 22px/1.12 var(--serif); }
+.composed figcaption p { font-size: 16px; line-height: 1.32; }
+.composed .note strong { display: block; margin-top: 2px; font: 400 25px/1.15 var(--serif); color: var(--bone); }
+.composed .shot .card { --u: 7.6px; }
+.composed.stop .shot .card { --u: 7px; }
+.foots > :first-child { max-width: 300px; line-height: 1.25; text-wrap: balance; }
+.foots { align-items: flex-end; }
+.composed .foots > :first-child { visibility: hidden; } /* the page is headed with it */
+.composed figcaption .src { font-size: 15.5px; margin: 3px 0 0; max-width: none; }
+.composed > .note { position: absolute; left: 57px; right: 57px; bottom: 44px; font-size: 16px; color: var(--ash); text-wrap: wrap; }
+.composed.lead .grid { grid-template-columns: 1.35fr 1fr 1fr; }
+.composed.lead figure:first-child, .composed.stop figure:first-child { grid-row: span 2; }
+.composed.lead figure:first-child .shot { height: 262px; }
+.composed.stop .grid { grid-template-columns: 2fr 1fr; }
+.composed.stop .shot { height: 180px; }
+.composed.stop figure:first-child .shot { height: 424px; }
+.composed.two .grid { grid-template-columns: 1fr 1fr; }
+.composed.two .shot { height: 316px; }
+.composed:is(.lead, .stop) figure:first-child h3, .composed.two h3 { font-size: 30px; margin-top: 14px; }
+.composed:is(.lead, .stop) figure:first-child figcaption p:not(.src), .composed.two figcaption p:not(.src) { font-size: 18px; }
+.composed .amber { font-size: 11px; }
 .hint { text-align: center; color: var(--dim); }
 @media print { .hint { display: none; } .page { margin: 0; } }

@@ -18,11 +18,11 @@
   const FACES = ['400 32px Gloock', '500 32px "Public Sans"', '400 32px "IBM Plex Mono"', '400 32px "Tiro Devanagari Hindi"'];
   const LAST = DECK.length - 1, RUKO = DECK.findIndex(slide => slide.id === 'ruko');
   const lastBeat = s => DECK[s].beats.length - 1;
-  const RISK = DECK.findIndex(slide => slide.id === 'risk');
-  // from the rewind on slide 4 to the moment on slide 10 when the power comes back, the world stands still
-  const stopped = () => slide === RISK ? !STILL && t < (window.WORLD_WAKE ?? 0.75) : slide < RISK && (slide > RUKO || slide === RUKO && beat > 0);
+  // from the rewind on slide 4 to the moment the power comes back (the beat with the step impact.2) the world stands still
+  const WAKE = DECK.findIndex(slide => slide.beats.some(one => one.world === 'impact.2')), WAKES = DECK[WAKE].beats.findIndex(one => one.world === 'impact.2');
+  const stopped = () => slide === WAKE && beat === WAKES ? !STILL && t < (window.WORLD_WAKE ?? 0.75) : (slide < WAKE || slide === WAKE && beat < WAKES) && (slide > RUKO || slide === RUKO && beat > 0);
   // the slow pulse of the windows, in seconds: tighter towards the freeze, none while stopped, unhurried at the end
-  const pulse = () => slide < 0 || stopped() ? 0 : slide === LAST ? 1.6 : slide > RUKO ? 1 : [1.2, 1.1, 1, 0.86][slide];
+  const pulse = () => slide < 0 || stopped() ? 0 : slide === LAST ? 1.6 : slide > RUKO ? 1 : slide < RUKO ? [1.2, 1.1, 1][slide] : 0.86 - 0.62*clamp(t/6.2); // racing with the runaway
 
   const $ = id => document.getElementById(id);
   const canvas = $('world'), words = $('words'), notesPane = $('notes');
@@ -35,6 +35,7 @@
     if (text != null) node.textContent = text;
     return node;
   };
+  const row = id => window.WORLD_TABLE.find(one => one.id === id); // the same times with or without the 3D
   const graphemes = new Intl.Segmenter();
 
   let W = null, sound = null;
@@ -63,14 +64,26 @@
       if (kind === 'refs') {
         node = el('ul', 'refs');
         node.append(...text.split('\n').map(one => el('li', '', one)));
+      } else if (kind === 'qr') { // a pale card: the picture's address, then its words
+        const [src, head, small, ...address] = text.split('\n');
+        node = el('a', 'qr');
+        Object.assign(node, { href: 'try/index.html', target: '_blank', tabIndex: -1 });
+        const img = Object.assign(new Image(), { src, alt: 'QR code that opens the prototype' });
+        node.append(img, el('b', '', head), el('span', '', small), el('span', 'address', address.join('\n')));
+      } else if (kind === 'card') { // the payment screen: every line its own class, and the empty place of the sign if asked
+        const parts = ['top', 'payee', 'id', 'sum', 'button', 'mark'];
+        node = el('div', 'card');
+        node.append(...text.split('\n').map((one, k) => el('p', parts[k], one)));
+        if (opt.missing) node.insertAdjacentHTML('beforeend', '<svg class="missing" viewBox="0 0 100 90" aria-hidden="true"><path d="M50 6 95 84H5Z"/></svg>');
       } else {
-        node = el(kind === 'h1' ? 'h1' : kind === 'h' || kind === 'big' ? 'h2' : 'p', kind + (opt.small ? ' small' : ''), text);
+        node = el(kind === 'h1' ? 'h1' : kind === 'h' || kind === 'big' ? 'h2' : 'p', kind + (opt.small ? ' small' : '') + (opt.amber ? ' amber' : ''), text);
         if (kind === 'mail') node.replaceChildren(el('span'), el('span', 'rest', text));
         if (kind === 'tag') { // its first line is the big one (not ::first-line, which sizes the whole box large)
           const [head, ...rest] = text.split('\n');
           node.replaceChildren(el('b', '', head), rest.length ? '\n' + rest.join('\n') : '');
         }
       }
+      if (opt.off !== undefined) node.dataset.off = '';
       if (opt.gl) node.classList.add('gl-only');
       if (opt.pin || opt.xy) { node.classList.add('pin'); node.dataset.align = opt.align || 'centre'; frame.append(node); }
       else zone(where).append(node);
@@ -85,16 +98,16 @@
       const cue = cues.find(c => c.name === when);
       return cue ? cue.at/rate : otherwise;
     };
-    const shared = {};
+    const shared = {}, still = REDUCED && !DECK[slide]?.beats[beat].runaway; // that beat keeps its times: the word comes last
     for (const line of lines) {
       const { opt, kind, fresh, text } = line;
       const base = at(opt.on, 0.4);
-      line.start = !fresh ? -99 : REDUCED ? 0 : kind === 'q' || kind === 'src' ? base + 0.4 : base + 0.2*(shared[base] = (shared[base] ?? -1) + 1);
-      line.off = opt.off === undefined ? Infinity : REDUCED ? -1 : at(opt.off, settled);
+      line.start = !fresh ? -99 : still ? 0 : kind === 'q' || kind === 'src' ? base + 0.4 : base + 0.2*(shared[base] = (shared[base] ?? -1) + 1);
+      line.off = opt.off === undefined ? Infinity : still && kind === 'mono' ? -1 : at(opt.off, settled);
       line.dur = REDUCED ? 1.2 : kind === 'mail' ? text.length/20 : opt.count ? at(opt.count, 3) - line.start
-        : FALLING.has(kind) ? 1.15 : kind === 'deva' ? 1.6 : kind === 'mono' ? 0.3 : 0.7;
+        : FALLING.has(kind) ? 1.15 : kind === 'deva' ? 1.6 : kind === 'card' ? 0.35 : kind === 'mono' ? (opt.amber ? 0.04 : 0.3) : 0.7;
     }
-    end = Math.max(REDUCED ? 1.2 : seconds ?? settled/rate, ...lines.map(l => l.start + l.dur));
+    end = Math.max(still ? 1.2 : seconds ?? settled/rate, ...lines.map(l => l.start + l.dur));
   }
 
   /* ---------- how the words arrive and leave ---------- */
@@ -192,6 +205,7 @@
       settle(line);
       if (age >= 0) v = REDUCED ? smooth(age/1.2) : FALLING.has(kind) || kind === 'mail' || opt.count ? 1 : smooth(age/line.dur);
     }
+    if (opt.missing) node.lastChild.style.opacity = smooth((now - opt.missing)/0.5)*(REDUCED ? 1 : 0.8 + 0.2*Math.cos((now - opt.missing)*1.9)); // it breathes
     line.v = v*(1 - gone)*(line.lost ? 0 : 1);
     node.style.opacity = line.glyphs ? 1 - gone : line.v;
   }
@@ -227,7 +241,7 @@
     let top = mates ? Math.min(y - 2*u, foot - Math.max(...mates.map(o => o.node.offsetHeight))) : inside(y - h/2, foot - h);
     // a label never lies across a block of running text: it steps below it, or above if it came from there
     const blocks = new Map();
-    for (const other of lines) {
+    for (const other of line.kind === 'card' ? [] : lines) { // but the payment card always stands in the same place
       if (other.opt.xy || other.kind === 'sr') continue;
       const key = other.node.parentNode;
       blocks.set(key, join(blocks.get(key), textRect(other)));
@@ -254,7 +268,7 @@
       const r = textRect(line);
       if (!r.width) continue;
       // रुको needs no help, the cut in the wire is dark already; a machine line sits over the picture it names, so it dims it less
-      if (line.opt.xy) pins.push(line.kind === 'deva' || line.kind === 'latin' ? box(r, line.v, 0, 0) : box(r, line.kind === 'mono' ? 0.6*line.v : line.v, 2*u));
+      if (line.opt.xy) pins.push(line.kind === 'deva' || line.kind === 'latin' || line.kind === 'qr' ? box(r, line.v, 0, 0) : box(r, line.kind === 'mono' ? 0.6*line.v : line.v, 2*u));
       else {
         const key = line.node.parentNode, was = blocks.get(key);
         blocks.set(key, { r: join(was?.r, r), v: Math.max(was?.v ?? 0, line.v) });
@@ -280,6 +294,73 @@
     if (node.childElementCount !== 2) node.replaceChildren(el('span'), el('span', 'rest'));
     if (node.firstChild.textContent !== text.slice(0, n)) node.firstChild.textContent = text.slice(0, n);
     if (node.lastChild.textContent !== text.slice(n)) node.lastChild.textContent = text.slice(n);
+  }
+
+  // Slide 4: the deck runs away. One line repeats itself, then the headlines before it come back over it, then everything,
+  // each copy sooner than the last; the footer goes with it. Things are only ever added, never blinked, so nothing
+  // flashes. At 'freeze' it all stops in one frame, and at 'drain' it is gone. A picture of `at` alone, like the rest.
+  const COUNTS = [[0, 4], [1.3, 5], [2, 6], [2.6, 9], [3.2, 12], [3.8, 23], [4.3, 47], [5, 112], [5.3, 260], [5.6, 731], [5.85, 1904]];
+  let copies = null; // [when, text, x, y, size]: x and y of the middle in percent, size in u
+  function plan(texts, flood, limit) {
+    const list = [[0, texts[0], 50, 40, 6.4], [1.15, texts[0], 50, 52.5, 6.4], [1.7, texts[0], 50, 65, 6.4], [2, texts[0], 50, 27.5, 6.4]];
+    const first = [[texts[1], 50, 80, 7.6], [texts[2], 27, 14, 7.6], [texts[0], 77, 27, 8.6], [texts[1], 22, 66, 8.2], [texts[0], 80, 54, 9]];
+    for (let k = 0, at = flood, gap = 0.42; at < limit; k++, at += gap, gap = Math.max(0.05, gap*0.88))
+      list.push([at, ...(first[k] ?? [texts[k*5 % 7 % texts.length], 100*((0.37 + k*0.7549) % 1), 100*((0.21 + k*0.5698) % 1), 6 + 0.24*k + 4*rnd(k, 3)])]);
+    return list;
+  }
+  function sheet(width, height) {
+    const all = Object.assign(el('canvas', 'copies'), { width, height, shown: [] });
+    all.pen = all.getContext('2d');
+    Object.assign(all.pen, { textBaseline: 'middle', fillStyle: '#ece8dd', shadowColor: '#000' });
+    return all;
+  }
+  function ink(all, shown) { // paint the copies that are not there yet, each as far as it is typed
+    const u = Math.min(all.width/100, all.height*0.017778), { pen } = all;
+    shown.forEach((n, i) => {
+      if (i < all.shown.length) return;
+      const [, text, x, y, size] = copies[i];
+      pen.font = `${size*u}px Gloock`;
+      pen.shadowBlur = size*u*0.25;
+      const from = x*all.width/100 - pen.measureText(text).width/2; // typed from its own left edge
+      for (let k = 0; k < 2; k++) pen.fillText(text.slice(0, n), from, y*all.height/100);
+    });
+    all.shown = shown;
+  }
+  function runaway(at) {
+    const one = DECK[slide]?.beats[beat], when = name => cues.find(c => c.name === name).at/rate;
+    const on = one?.runaway && !STATIC && at >= when('runaway') && at < when('drain');
+    document.body.classList.toggle('running', !!on && !REDUCED); // the true footer steps aside
+    let node = words.querySelector('.runaway');
+    if (!on) return void node?.remove();
+    const from = when('runaway'), limit = when('limit'), age = Math.min(at, when('freeze')) - from, p = clamp(age/(limit - from));
+    if (!node) {
+      node = words.appendChild(el('div', 'runaway'));
+      node.setAttribute('aria-hidden', 'true');
+      copies = plan(one.runaway, when('flood') - from, limit - from);
+      // painted once each on a canvas: fifty shadowed headlines as page text take a tenth of a second a frame
+      node.append(sheet(innerWidth, innerHeight));
+      node.append(el('div', 'chrome part'), el('div', 'chrome money'), el('div', 'chrome count'));
+      node.children[2].append(el('span'));
+    }
+    const [all, part, pay, count] = node.children;
+    // how much of each copy is there: the first four type themselves, faster each time
+    const shown = (REDUCED ? copies.slice(0, 7) : copies.filter(([born]) => born <= age))
+      .map(([born, text], i) => i < 4 && !REDUCED ? Math.ceil(text.length*clamp((age - born)/[0.75, 0.4, 0.22, 0.15][i])) : text.length);
+    if (all.shown.some((n, i) => n !== shown[i])) { all.pen.clearRect(0, 0, all.width, all.height); all.shown = []; }
+    ink(all, shown);
+    if (REDUCED) { // one still picture that fades in and out
+      node.style.background = '#000';
+      node.style.opacity = Math.min(smooth(age/0.8), smooth((limit - at)/0.8));
+      return;
+    }
+    all.style.transform = `scale(${(1 + 0.05*p + 0.2*p**5).toFixed(4)}) rotate(${(-2.4*p**4).toFixed(3)}deg)`;
+    const n = COUNTS.findLast(([t]) => t <= age)?.[1] ?? 4;
+    count.textContent = `${n} / 12`;
+    count.style.fontSize = `${(1.18*(1 + 5.5*p**2.4)).toFixed(2)}vw`;
+    part.textContent = DECK[Math.min(n, DECK.length) - 1].part || '';
+    const sent = Math.max(0, Math.floor(1 + 1.1*(age - 1.4) + 90*clamp((age - 2)/(limit - from - 2))**3.2));
+    const sum = 50000*2**Math.floor(10*clamp((age - 1.4)/(limit - from - 1.4)));
+    pay.firstChild.textContent = age < 1.4 ? '' : `Meera (hypothetical) · ₹${sum.toLocaleString('en-IN')} · ${'sent '.repeat(sent)}`;
   }
 
   // Slide 2: the deck itself catches the loop. The headline repeats down the slide, faster and faster, holds, and
@@ -352,10 +433,13 @@
     beat = b;
     step = one.world;
     lines = build(list, words);
-    const settled = W ? W.settled(step) : 4, seconds = DECK[s].seconds[b];
+    const settled = row(step).settle, seconds = DECK[s].seconds[b];
     rate = one.speed ?? Math.max(1, seconds ? settled/seconds : 1);
     if (restart) W?.goto(step, { instant: still || one.still || STATIC });
-    cues = (W ? W.cues(step) : []).slice().sort((x, y) => x.at - y.at);
+    cues = row(step).cues.map(([at, name]) => ({ at, name }));
+    // shortcut: the world has no cue for the moment its switch is thrown (HIT in world/steps.js), so it is timed from the word
+    if (one.runaway) cues.push({ at: cues.find(c => c.name === 'ruko').at - 0.54, name: 'thrown' });
+    cues.sort((x, y) => x.at - y.at);
     schedule(settled, seconds);
     const cue = cues.find(c => c.name === one.moneyOn);
     moneyAt = still || STATIC || one.was === one.money ? -99 : cue ? cue.at/rate : one.moneyOn ?? 0.2; // a cue, or seconds
@@ -403,8 +487,8 @@
     move();
   }
   function next() {
+    paused = false; // first, so that a deck paused by mistake always moves again
     if (waiting() || slide === LAST) return;
-    paused = false;
     show(slide + 1, STATIC ? lastBeat(slide + 1) : 0);
   }
   function prev() {
@@ -440,7 +524,12 @@
   function progress() {
     const s = DECK[slide], now = SCRUB ?? t;
     const said = slide === RUKO && beat === 0 && cues.some(c => c.name === 'ruko' && c.at <= now*rate); // amber from the word itself
+    const lap = s?.beats[beat].runaway && document.body.classList.contains('running') ? 6.2*clamp((now - 0.2)/6)**2.6 : 0;
     wire($('progress'), slide, s ? (beat + clamp(now/(s.seconds[beat] ?? end)))/s.beats.length : 0, said || stopped());
+    // while the deck runs away the wire overshoots the screen, and each lap adds a line above it
+    const line = $('progress');
+    if (lap) line.style.setProperty('--p', `${(slide*100/DECK.length + (100 - slide*100/DECK.length)*Math.min(1, lap*4)).toFixed(3)}%`);
+    line.style.boxShadow = Array.from({ length: Math.floor(lap*3) }, (_, i) => `0 ${-(i + 1)*9}px 0 var(--light)`).join();
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);
@@ -457,6 +546,7 @@
       payment($('money'), DECK[slide].beats[beat], at, moneyAt);
     }
     hijack(at);
+    runaway(at);
     let tension = 0.2;
     try {
       if (W) {
@@ -478,8 +568,9 @@
     drop();
     progress();
     while (heard < cues.length && cues[heard].at <= t*rate) sound?.cue(step, cues[heard++].name);
-    // total silence from the freeze on slide 4, and from the cut to black on the last slide
-    sound?.update(tension, slide >= 0 && cues.some(c => c.name === 'freeze' && c.at <= at*rate), paused, stopped(), pulse(), slide === LAST);
+    // total silence from the freeze on slide 4 until the switch is thrown; after it, only the room
+    const past = name => slide >= 0 && cues.some(c => c.name === name && c.at <= at*rate), cut = past('freeze');
+    sound?.update(tension, cut && !past('thrown'), paused, stopped() || cut, cut ? 0 : pulse(), slide === LAST);
     window.__deck.ready++;
     window.__deck.t = at;
   }
@@ -554,13 +645,13 @@
     addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       sound?.start(); // browsers allow sound only after a key press or click
-      if (!KEYS[e.key]) return;
+      if (!KEYS[e.key] || e.key === 'Enter' && document.activeElement?.closest('a')) return;
       e.preventDefault();
       if (!e.repeat) KEYS[e.key](); // holding a key down must not race through the talk
     });
     addEventListener('click', e => {
       sound?.start();
-      if (!notesPane.contains(e.target)) once(next);
+      if (!notesPane.contains(e.target) && !e.target.closest('a')) once(next);
     });
     let touchX = null;
     addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
@@ -579,40 +670,95 @@
     });
   }
 
+  function loaded(share) {
+    $('loaded').textContent = `${Math.round(100*share)}%`;
+    wire($('progress'), 0, share*DECK.length, false);
+  }
   // The GPU compiles an effect the first time it draws it, which can freeze the show for seconds.
   // So every picture is drawn once, small and out of sight, before the first press.
   async function warm() {
     const gl = canvas.getContext('webgl2');
     canvas.style.visibility = 'hidden';
-    for (const id of new Set(DECK.flatMap(s => s.beats.map(b => b.world)))) {
+    const all = new Set(DECK.flatMap(s => s.beats.map(b => b.world)));
+    let done = 0;
+    for (const id of all) {
       await new Promise(requestAnimationFrame);
       W.goto(id, { instant: true });
       for (const part of [0.15, 0.55, 1]) {
         W.frame({ time: WORLD0, dt: 0, w: 320, h: 180, dpr: 1, darks: [], reduced: false, frozenAt: W.settled(id)*part });
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // wait for the GPU here, not during the talk
       }
+      loaded(++done/all.size);
     }
     canvas.style.visibility = '';
   }
 
   /* ---------- ?print=1: each slide's finished picture on its own landscape page ---------- */
 
+  // what stands on the canvas now, as a picture
+  async function still() {
+    const image = new Image();
+    image.alt = '';
+    image.src = canvas.toDataURL('image/jpeg', 0.9); // same task as the draw, while the pixels are still there
+    await image.decode();
+    return image;
+  }
+  // a slide of several beats on one page: a picture of each, with its words under it
+  async function compose(page, slide, { layout, head: title, panels, note }) {
+    page.classList.add('composed', layout);
+    page.append(el('p', 'kicker', slide.title), el('h2', 'h', title));
+    const grid = page.appendChild(el('div', 'grid'));
+    for (const [n, head, text, src, moment] of panels) {
+      const one = slide.beats[n - 1] ?? { world: n }, panel = grid.appendChild(el('figure')), shot = panel.appendChild(el('div', 'shot frame'));
+      const said = panel.appendChild(el('figcaption'));
+      said.append(el('h3', '', head), el('p', '', text));
+      if (src) said.append(el('p', 'src', src));
+      if (W) {
+        const at = moment ?? W.settled(one.world);
+        W.goto(one.world, { instant: true });
+        for (let pass = 0; pass < 2; pass++) W.frame({ time: WORLD0 + at, dt: 0, w: 1280, h: 720, dpr: 1.5, darks: [], reduced: false, frozenAt: at });
+        shot.append(Object.assign(await still(), { alt: head }));
+      }
+      const shown = one.lines?.find(([kind]) => kind === 'card');
+      if (!one.runaway && !shown) continue;
+      const box = shot.getBoundingClientRect(), stopped = moment === undefined;
+      shot.style.setProperty('--vw', `${box.width/100}px`);
+      shot.style.setProperty('--vh', `${box.height/100}px`);
+      if (one.runaway && !stopped) { // the runaway at its height
+        cues = row(one.world).cues.map(([at, name]) => ({ at, name }));
+        const when = name => cues.find(c => c.name === name).at - cues[0].at;
+        copies = plan(one.runaway, when('flood'), when('limit'));
+        const all = shot.appendChild(sheet(1280, 720));
+        ink(all, copies.filter(([born]) => born <= moment - 0.6).map(c => c[1].length));
+      }
+      lines = build(one.lines.filter(([kind, , o]) => shown ? kind === 'card' : stopped ? kind === 'deva' || kind === 'latin' : o?.amber).map(spec => ({ spec, zone: 'cut', fresh: false })), shot);
+      for (const line of lines) { place(line, shot); paint(line, 1e4); }
+    }
+    if (!note) return;
+    const [small, large] = note.split('\n');
+    const foot = page.appendChild(el('p', 'note', small));
+    if (large) foot.append(el('strong', '', large));
+  }
+
   async function printView() {
     document.documentElement.classList.add('print');
     document.body.append(el('p', 'hint', 'Press Ctrl+P and choose Save as PDF.'));
     for (let s = 0; s <= LAST; s++) {
       const b = lastBeat(s), world = DECK[s].beats[b].world;
-      const page = el('section', 'page frame');
+      const page = el('section', 'page frame'), footer = page.appendChild(el('div', 'chrome foots'));
+      footer.append(el('span', '', DECK[s].part || ''), el('span', '', `${s + 1} / ${DECK.length}`));
       document.body.append(page);
-      lines = build(standing(s, b), page);
-      cues = W ? W.cues(world) : [];
-      rate = 1;
-      const settled = W ? W.settled(world) : 4;
-      schedule(settled);
-      for (const line of lines) paint(line, 1e4);
       const pay = page.appendChild(el('div', 'chrome money'));
       payment(pay, DECK[s].beats[b], 1e4, -99);
-      wire(page.appendChild(el('div', 'wire')), s, 1, s >= RUKO && s < RISK);
+      wire(page.appendChild(el('div', 'wire')), s, 1, s >= RUKO && s < WAKE);
+      const composed = window.PAGES[DECK[s].id];
+      if (composed) { await compose(page, DECK[s], composed); continue; }
+      lines = build(standing(s, b), page);
+      cues = row(world).cues.map(([at, name]) => ({ at, name }));
+      rate = 1;
+      const settled = row(world).settle;
+      schedule(settled);
+      for (const line of lines) paint(line, 1e4);
       const labels = () => { for (const line of lines) if (line.opt.xy) place(line, page); };
       if (!W) { labels(); continue; }
       W.goto(world, { instant: true });
@@ -621,11 +767,7 @@
         labels();
         for (const line of lines) paint(line, 1e4);
       }
-      const still = new Image();
-      still.alt = '';
-      still.src = canvas.toDataURL('image/jpeg', 0.9); // same task as the draw, while the pixels are still there
-      page.prepend(still);
-      await still.decode();
+      page.prepend(await still());
     }
     window.__deck.printed = DECK.length;
   }
@@ -650,6 +792,7 @@
   (async () => {
     // fonts first: the letters are measured, and the world may draw with them
     await Promise.race([Promise.all(FACES.map(f => document.fonts.load(f, 'aक₹'))), new Promise(r => setTimeout(r, 4000))]);
+    if (!query.has('nogl') && !query.has('print') && !STILL) loaded(0);
     // let the loading line paint first: createWorld holds the page while it compiles
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     if (!query.has('nogl')) {

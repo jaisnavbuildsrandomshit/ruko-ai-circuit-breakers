@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#070706">
+<meta name="description" content="A student prototype of RUKO: check who gets the money, before it moves.">
+<title>Try RUKO (student prototype)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script defer src="ruko.js"></script>
+<script defer src="words.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<noscript>This prototype needs JavaScript. Nothing you type is sent or saved.</noscript>
+<header>
+  <p class="brand" lang="hi">रुको</p>
+  <nav>
+    <button id="tab-check" data-t="tabCheck"></button>
+    <button id="tab-break" data-t="tabBreak"></button>
+  </nav>
+  <button class="lang"></button>
+</header>
+
+<main>
+  <section id="check">
+    <div class="lead">
+      <h1 data-t="title" tabindex="-1"></h1>
+      <p class="story" data-t="partnerLine"></p>
+    </div>
+    <div class="work">
+      <h2 class="mini" data-t="partner"></h2>
+      <div id="sheet">
+        <p class="mock" data-t="mock"></p>
+        <p class="amount">₹50,000</p>
+        <p class="name" translate="no">Guaranteed AI Trading</p>
+        <p class="id" id="payee" translate="no"></p>
+        <p class="help" data-t="newPayee"></p>
+        <div id="sign" hidden><svg class="nosign" viewBox="0 0 44 40" aria-hidden="true"><path d="M22 3 41 37H3z"/></svg><p data-t="didYouNotice"></p></div>
+        <div class="wire" aria-hidden="true"><i></i></div>
+        <div id="ask"></div>
+      </div>
+      <div class="slot"></div>
+      <button id="to-tip" data-t="tip"></button>
+    </div>
+  </section>
+
+  <section id="tip" hidden>
+    <div class="lead">
+      <h1 data-t="tip" tabindex="-1"></h1>
+      <p class="story" data-t="meeraStory"></p>
+      <button class="primary" id="meera"><span data-t="meera"></span> <small data-t="hypo"></small></button>
+      <p class="quiet" data-t="more"></p>
+      <div class="examples">
+        <button data-example="look" data-t="exLook"></button>
+        <button data-example="open" data-t="exOpen"></button>
+        <button data-example="good" data-t="exGood"></button>
+      </div>
+    </div>
+    <div class="work">
+      <div class="slot"><div id="answer" tabindex="-1" hidden></div></div>
+      <form id="form" novalidate autocomplete="off">
+        <h2 data-t="own"></h2>
+        <label for="upi" data-t="idLabel"></label>
+        <input id="upi" name="id" type="text" inputmode="email" maxlength="100" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" aria-describedby="upi-help">
+        <p class="help" id="upi-help" data-t="idHelp"></p>
+        <label for="amount" data-t="amountLabel"></label>
+        <input id="amount" name="amount" type="text" inputmode="numeric" maxlength="12" autocomplete="off">
+        <div id="questions"></div>
+        <button class="primary" data-t="check"></button>
+      </form>
+    </div>
+  </section>
+
+  <section id="break" hidden>
+    <div class="lead">
+      <h1 data-t="breakTitle" tabindex="-1"></h1>
+      <p class="sim" data-t="sim"></p>
+      <p class="story" data-t="breakLine"></p>
+      <button id="switch" role="switch"><span data-t="switch"></span> <b></b><i aria-hidden="true"></i></button>
+      <div id="cases"></div>
+    </div>
+    <div class="work">
+      <h2 class="mini" data-t="screenName"></h2>
+      <div id="screen"></div>
+      <p id="halt" role="status"></p>
+      <div id="approve" hidden></div>
+      <section class="part">
+        <h2 data-t="regTitle"></h2>
+        <p data-t="regLine"></p>
+        <ol id="register"></ol>
+        <p id="reg-state" role="status"></p>
+        <button id="rewrite" hidden></button>
+        <p class="help" id="reg-limit" data-t="regLimit" hidden></p>
+      </section>
+      <section class="part">
+        <h2 data-t="selfTitle"></h2>
+        <p data-t="selfLine"></p>
+        <div id="self"></div>
+      </section>
+    </div>
+  </section>
+
+  <p class="end"><a class="textlink" href="../index.html" data-t="slides"></a></p>
+</main>
+
+<div id="swamp" aria-hidden="true"></div>
+<div id="rescue" hidden>
+  <p><strong data-t="nobody"></strong> <span id="count"></span></p>
+  <p id="cap" data-t="capped" hidden></p>
+  <button class="primary" id="turn-on" data-t="turnOn"></button>
+</div>
+
+<footer><p data-t="proto"></p><p data-t="notLinked"></p></footer>
+
+<dialog id="stop" aria-labelledby="stop-title"></dialog>
+</body>
+</html>
