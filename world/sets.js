@@ -64,7 +64,7 @@ window.WorldSets = function (W) {
   /* ---------- the city: concrete, steel, glass, screens. Everything solid is one instanced box ---------- */
   // one box = C centre, H half size, M [seed, kind, cell width, cell height], E [colour, amount], R [yaw, pitch]
   // kinds: 0 concrete, 1 facade (cells are windows; E = tint, tone), 2 steel, 3 light (E = colour, strength),
-  //        5 painted plaster (E = its colour, depth), 6 the same with ribs: shutters, tin, tanks; 1.25 a facade whose windows have grilles; 20+n: board n of the signs (E = paint, how lit)
+  //        5 painted plaster (E = its colour, depth), 4.75 copper and brass (the same), 6 the same with ribs: shutters, tin, tanks; 1.25 a facade whose windows have grilles; 20+n: board n of the signs (E = paint, how lit)
   //        10+n: steel whose front shows picture n (E = tint, how much of it is written)
   const BOX = [['aC', 3], ['aH', 3], ['aM', 4], ['aE', 4], ['aR', 2]];
   const AIR = `
@@ -144,16 +144,16 @@ window.WorldSets = function (W) {
       vec3 v = vW - uEye; float far = length(v); v /= far;
       vec2 fw = max(fwidth(vUv), 1e-4);
       float kind = vM.y, tone = kind > 0.5 && kind < 1.5 ? vE.a : 1.0, fine = uRough > 0 ? 0.0 : 1.0 - smoothstep(0.04, 0.35, max(fw.x, fw.y)), seed = vM.x*3.7 + float(vFace);
-      vec3 n = vN, col; bool steel = kind > 1.5 && (kind < 4.5 || (kind > 7.0 && kind < 19.5)), paint = kind > 4.5 && kind < 7.0;
+      vec3 n = vN, col; bool steel = kind > 1.5 && (kind < 4.5 || (kind > 7.0 && kind < 19.5)), paint = kind > 4.5 && kind < 7.0, metal = kind > 4.7 && kind < 4.8;
       if (kind > 2.5 && kind < 3.5) {                              // a light: its own colour, a little softer toward its rim
         o = vec4(mix(hazeCol(v), vE.rgb*vE.a, exp(-uAir.x*far*0.8)), 0.95); return;
       }
       // ---- the surface: stains that ran down for years, pour lines, chipped and paler edges
       vec2 at = vUv + seed*7.0;
       bool plain = (steel || paint) && fw.x > 0.045 && kind < 9.5;            // a railing or a wet shirt far down the street: no need to look closely
-      float big = plain ? 0.5 : vn(at*0.11), mid = plain ? 0.5 : vn(TURN*at*0.9), small = fine > 0.01 ? mix(0.5, vn(TURN*at.yx*7.0), fine) : 0.5;
+      float big = plain ? 0.5 : vn(at*0.11), coarse = smoothstep(0.35, 0.95, max(fw.x, fw.y)), mid = plain || coarse > 0.99 ? 0.5 : mix(vn(TURN*at*0.9), 0.5, coarse), small = fine > 0.01 ? mix(0.5, vn(TURN*at.yx*7.0), fine) : 0.5;
       vec2 e = min(vUv, vSize - vUv); float edge = min(e.x, e.y);
-      float run = plain ? 0.5 : vn(vec2(at.x*1.7, at.y*0.06)), low = exp(-vUv.y*0.25);
+      float run = plain || coarse > 0.99 ? 0.5 : mix(vn(vec2(at.x*1.7, at.y*0.06)), 0.5, coarse), low = exp(-vUv.y*0.25);
       if (steel) {
         float brush = fine > 0.01 ? mix(0.5, vn(vec2(at.x*3.0, at.y*46.0)), fine) : 0.5;
         col = vec3(0.052, 0.058, 0.062)*(0.55 + 0.5*mid + 0.4*brush);
@@ -183,22 +183,24 @@ window.WorldSets = function (W) {
       vec3 lit = uAmb*(0.55 + 0.45*n.y) + uStreet*exp(-max(vW.y, 0.0)*0.016)*(1.0 - 0.6*abs(n.z)) + uKeyC*max(dot(n, uKeyD), 0.0);
       vec3 lamps = lampLight(vW, n, 0.12), refl = reflect(v, n);
       col = albedo*(lit + lamps*6.0) + glowing;
-      if (steel) for (int i = 0; i < 3; i++) if (uLamp[i].w > 0.0) {
+      if (metal) { col = col*0.42 + albedo*lamps*2.4*smoothstep(0.05, 0.0, edge); }                 // copper and brass: dark in the flat, bright along the edges and where a lamp is mirrored
+      if (steel || metal) for (int i = 0; i < 3; i++) if (uLamp[i].w > 0.0) {
         vec3 l = uLamp[i].xyz - vW; float d2 = dot(l, l), f = 1.0/(1.0 + d2/(uLamp[i].w*uLamp[i].w));
-        col += uLampC[i]*f*f*(0.9*pow(max(dot(refl, l/sqrt(d2)), 0.0), 40.0) + 0.05*pow(max(dot(refl, l/sqrt(d2)), 0.0), 5.0));
+        col += uLampC[i]*f*f*(0.9*pow(max(dot(refl, l/sqrt(d2)), 0.0), metal ? 14.0 : 40.0) + 0.05*pow(max(dot(refl, l/sqrt(d2)), 0.0), 5.0))*(metal ? vE.rgb*(0.28 + 0.36*mid) : vec3(1.0));
       }
-      col += uKeyC*(steel ? 0.5 : 0.04)*pow(max(dot(refl, uKeyD), 0.0), steel ? 30.0 : 6.0);
+      if (uKeyC.g > 0.0) col += uKeyC*(steel ? 0.5 : 0.04)*pow(max(dot(refl, uKeyD), 0.0), steel ? 30.0 : 6.0);
       // ---- windows
       if (kind > 0.5 && kind < 1.5 && (vFace < 4 || (vFace == 4 && uWordK.x > 0.0))) {
         PLAY = uPlay; vec2 cs = cellSize(), g = vUv/cs, w = fw/cs, id = floor(g), q = fract(g);
         const vec2 A = vec2(0.17, 0.20), B = vec2(0.83, 0.86);
         float cov = clamp(bar(g.x, w.x, A.x, B.x)*bar(g.y, w.y, A.y, B.y), 0.0, 1.0), blend = smoothstep(mix(0.45, 0.12, uWordK.w), mix(1.3, 0.45, uWordK.w), max(w.x, w.y));      // climbing fast, small windows melt into their mean, or they would flicker
         if (vFace == 4) cov *= spell(vW, 0.5).x;                       // up here a roof only has lights when the word needs them
+        float near = vFace == 4 ? 0.0 : smoothstep(0.075, 0.035, max(w.x, w.y));       // close enough to see into
+        if (cov > 0.0 || near > 0.0) {                         // the bare wall between two far windows needs none of this
         vec4 li = window(id);
         vec3 mean = uScreen*uOcc*0.38*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*smoothstep(uFront - 17.0, uFront + 17.0, vC.z)*(1.0 - smoothstep(0.0, 1.0, (uOff - fract(vM.x*0.618)*0.72)/0.28));
         mean = mix(mean, uWarmC*0.75, max(uWarm, 0.0)*step(uWarmZ, vC.z));
         if (uWordK.x > 0.0 && blend > 0.0) { vec2 s = spell(vW, 0.5); mean = mix(vFace == 4 ? vec3(0.0) : mean*s.y, uWarmC*0.95, s.x); }
-        float near = vFace == 4 ? 0.0 : smoothstep(0.075, 0.035, max(w.x, w.y));       // close enough to see into
         vec3 glass = vec3(0.010, 0.013, 0.014) + hazeCol(refl)*0.35 + li.rgb*li.a*0.85 + uPane*(1.0 - li.a);
         if (near > 0.0 && uRough == 0) {
           vec3 r = vec3(dot(v, vT), dot(v, vB), -dot(v, vN)); r.z = max(r.z, 0.02);
@@ -219,17 +221,17 @@ window.WorldSets = function (W) {
             vec3 wall = mix(vec3(0.16 + 0.22*exp(-abs(rm.y - 0.5)*2.0))*mix(1.0, 0.5, PLAY), play, inside);
             vec3 idle = vec3(0.10, 0.10, 0.10);
             room = mix(li.rgb, vec3(dot(li.rgb, vec3(0.3, 0.6, 0.1))), 0.30)*(0.25 + 0.75*li.a)*step(0.01, li.a)*mix(1.5, 1.05, PLAY)*wall + vec3(0.006, 0.008, 0.009) + uPane*(1.0 - li.a)*(0.80 + 0.35*c.y);
-            float bar_ = smoothstep(0.018, 0.010, abs(c.x - 0.5)) ; room *= 1.0 - 0.92*bar_*(1.0 - PLAY);      // the frame of the window; those that play have one pane
+            float thin = max(0.014, 0.75*fw.x/(b.x - a.x)), bar_ = smoothstep(thin*1.3, thin*0.7, abs(c.x - 0.5))*0.014/thin; room *= 1.0 - 0.92*bar_*(1.0 - PLAY);      // the frame of the window; those that play have one pane
             room += hazeCol(refl)*0.25*uGlass + vec3(0.5, 0.62, 0.6)*0.012*smoothstep(0.35, 0.65, vn(at*0.4 + refl.xy*3.0));
           }
           vec3 wide = mix(col, glass, cov);
-          if (kind > 1.1) room *= 1.0 - 0.94*max(smoothstep(0.030, 0.018, abs(fract(m.x/0.22) - 0.5)*0.22), smoothstep(0.034, 0.022, abs(fract(m.y/0.62) - 0.5)*0.62));      // the grille
+          if (kind > 1.1) room *= 1.0 - mix(0.94, 0.30, smoothstep(0.014, 0.045, max(fw.x, fw.y)))*max(smoothstep(0.014, 0.045, max(fw.x, fw.y)), max(smoothstep(0.030, 0.018, abs(fract(m.x/0.22) - 0.5)*0.22), smoothstep(0.034, 0.022, abs(fract(m.y/0.62) - 0.5)*0.62)));      // the grille; from far off only the shade it casts, or it would crawl
           float open = step(A.x, q.x)*step(q.x, B.x)*step(A.y, q.y)*step(q.y, B.y);
           float sill = smoothstep(0.0, 0.14, A.y*vM.w - m.y)*exp(-max(A.y*vM.w - m.y, 0.0)*1.2)*step(A.x - 0.02, q.x)*step(q.x, B.x + 0.02);
           vec3 closeUp = mix(col + albedo*li.rgb*li.a*0.5*sill, room, open);
           col = mix(wide, closeUp, near);
         } else col = mix(col, mix(glass, vec3(0.010, 0.013, 0.014) + mean*0.85, blend), cov);
-      }
+      } }
       if (kind > 9.5 && kind < 19.5 && vFace == 0) {                                 // a screen: dark glass in a steel rim
         vec2 rim = vec2(min(0.05*min(vSize.x, vSize.y), 0.06)), q = (vUv - rim)/(vSize - 2.0*rim);
         if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
@@ -245,10 +247,37 @@ window.WorldSets = function (W) {
     }`.replace('vec4 window(vec2 id) {', 'float h3(vec2 p) { return h21(p*2.3 + vM.x*9.7 + 11.0); }\n    vec4 window(vec2 id) {');
   // a shader that can cut holes makes the GPU shade what is hidden, so only the wall with her window uses it
   const cityProg = W.program(cityVS, cityFS.replace('discard', 'room = vec3(0.0)')), holeProg = W.program(cityVS, cityFS);
+  // the same walls without the insides of the rooms and without the last picture: ready in a third of the time, so the first picture need not wait
+  const quickProg = W.program(cityVS, cityFS.replace('discard', 'room = vec3(0.0)').replace('if (near > 0.0 && uRough == 0) {', 'if (false) {').replaceAll('uWordK.x > 0.0', 'false'));
+  quickProg.spare = true;
+  const wall = () => { if (W.hurry && !cityProg.done()) return quickProg; W.hurry = false; return cityProg; };
   const boxMesh = W.mesh(cityProg, BOX, { divisor: 1 });
   const blank = W.texture(1, 1, { data: new Uint8Array(4) }), NONE = M.id();
   /** solids that never change; `drums` are the same instances drawn as ten-sided drums */
-  const keepBoxes = (data, drums) => Object.assign(W.mesh(cityProg, BOX, { divisor: 1, data }), { drums: drums?.length ? W.mesh(cityProg, BOX, { divisor: 1, data: drums }) : null });
+  const keepBoxes = (data, drums) => ({ parts: chunks(data), drums: drums?.length ? chunks(drums) : null });
+  /** solids in the order they were laid down, 48 at a time, each lot with the space it fills: what the camera cannot see is never sent */
+  const LOT = 48, STRIDE = 16;
+  function chunks(data) {
+    const all = new Float32Array(data), n = all.length/STRIDE, buf = gl.createBuffer(), lots = [];
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW);
+    for (let from = 0; from < n; from += LOT) {
+      const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], count = Math.min(LOT, n - from);
+      for (let i = from*STRIDE; i < (from + count)*STRIDE; i += STRIDE) { const turned = all[i + 14] || all[i + 15], r = turned ? Math.hypot(all[i + 3], all[i + 4], all[i + 5]) : 0; for (let k = 0; k < 3; k++) { const h = turned ? r : all[i + 3 + k]; b[k] = Math.min(b[k], all[i + k] - h); b[k + 3] = Math.max(b[k + 3], all[i + k] + h); } }
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      let off = from*STRIDE*4; for (const [name, size] of BOX) { const loc = cityProg.a[name]; gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE*4, off); gl.vertexAttribDivisor(loc, 1); off += size*4; }
+      lots.push({ b, count, vao });
+    }
+    gl.bindVertexArray(null);
+    return lots;
+  }
+  const planes = new Float32Array(24);
+  /** draws the lots inside the view, neighbours in one go */
+  function drawLots(lots, vp, lean, verts) {
+    for (let i = 0; i < 6; i++) { const row = i >> 1, sign = i & 1 ? -1 : 1; for (let k = 0; k < 4; k++) planes[i*4 + k] = vp[k*4 + 3] + sign*vp[k*4 + row]; }
+    const seen = b => { const x0 = lean && b[0] > 11 ? 3 : b[0], x1 = lean && b[3] < -11 ? -3 : b[3];
+      for (let i = 0; i < 24; i += 4) if (planes[i]*(planes[i] > 0 ? x1 : x0) + planes[i + 1]*(planes[i + 1] > 0 ? b[4] : b[1]) + planes[i + 2]*(planes[i + 2] > 0 ? b[5] : b[2]) + planes[i + 3] < 0) return false; return true; };
+    for (let i = 0; i < lots.length; i++) { if (!seen(lots[i].b)) continue; const first = lots[i]; let n = first.count; while (i + 1 < lots.length && seen(lots[i + 1].b)) n += lots[++i].count; gl.bindVertexArray(first.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, verts, n); }
+  }
   /** how the air and the light of this scene are; every solid, the sky and the ground share it */
   const air = o => ({ uHaze: o.haze || [0.02, 0.03, 0.028], uSun: M.norm(o.sun || [0, 0.02, -1]), uAir: [o.fog ?? 0.004, o.thin ?? 0.012, o.spread ?? 6, o.floor ?? 0.25] });
   function boxes(cam, data, o) {
@@ -257,19 +286,19 @@ window.WorldSets = function (W) {
     solidState();
     if (live) boxMesh.update(data);
     gl.enable(gl.CULL_FACE); gl.cullFace(cam.flip ? gl.FRONT : gl.BACK);
-    const cityLast = o.her?.[3] > 1.5 ? holeProg : cityProg;
-    cityLast.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures, uWord: o.word?.map || blank, uWordVP: o.word?.vp || NONE, uWordK: o.word ? [1, o.word.reach, o.word.dim, o.word.melt || 0] : [0, 0, 0, 0], uWordAt: o.word?.at || [0, 0, 0], uLean: o.lean ?? 0, uBeat: o.beat || [0, 0, 1], uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
+    const cityLast = o.her?.[3] > 1.5 ? holeProg : wall();
+    cityLast.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures(), uWord: o.word?.map || blank, uWordVP: o.word?.vp || NONE, uWordK: o.word ? [1, o.word.reach, o.word.dim, o.word.melt || 0] : [0, 0, 0, 0], uWordAt: o.word?.at || [0, 0, 0], uLean: o.lean ?? 0, uBeat: o.beat || [0, 0, 1], uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
       uStreet: o.street || [0, 0, 0], uWarmC: o.warmC || [1.0, 0.62, 0.27], uHerC: o.herC || [1.0, 0.62, 0.27], uHer: o.her || [0, 0, 0, 0], uVary: o.vary ?? 0, uFront: o.front ?? -1e5, uOff: o.off ?? -1, uRows: o.rows ?? 1e5, uOcc: o.occ ?? 0.8,
-      uWarm: o.warm ?? -1, uWarmZ: o.warmZ ?? -1e5, uCount: o.lit ? 1 : -1, uLit: o.lit || [0, 0, 0, 0, 0], uPlay: o.play ?? 0, uTime: o.time ?? 0, uFlash: o.flash ?? 0, uGlass: o.glass ?? 1, uRough: cam.flip ? 1 : 0 });
+      uWarm: o.warm ?? -1, uWarmZ: o.warmZ ?? -1e5, uCount: o.lit ? 1 : -1, uLit: o.lit || [0, 0, 0, 0, 0], uPlay: o.play ?? 0, uTime: o.time ?? 0, uFlash: o.flash ?? 0, uGlass: o.glass ?? 1, uRough: cam.flip || W.lite.on && cityLast !== holeProg ? 1 : 0 });
     const run = drum => { cityLast.set({ uRound: drum }); };
     if (o.drums) { run(5); boxMesh.instanced(60, gl.TRIANGLES); gl.disable(gl.CULL_FACE); return; }
-    run(0); (live ? boxMesh : data).instanced(18, gl.TRIANGLES);
-    if (data.drums) { run(o.far ? 3 : 5); data.drums.instanced(o.far ? 36 : 60, gl.TRIANGLES); }
+    run(0); if (live) boxMesh.instanced(18, gl.TRIANGLES); else drawLots(data.parts, cam.vp, o.lean > 0, 18);
+    if (data.drums) { run(o.far ? 3 : 5); drawLots(data.drums, cam.vp, o.lean > 0, o.far ? 36 : 60); }
     gl.disable(gl.CULL_FACE);
   }
 
   /* ---------- the sky: nothing but the same haze, thinning to black ---------- */
-  const skyProg = W.program(W.fullVS, `${AIR}${NOISE}
+  const skyProg = W.program(W.farVS, `${AIR}${NOISE}
     uniform vec4 uLens; uniform vec3 uR, uU, uF; in vec2 vUv; out vec4 o;
     void main() {
       vec2 p = (vUv*2.0 - 1.0 + uLens.xy)*uLens.zw; vec3 d = normalize(uF + uR*p.x + uU*p.y);
@@ -278,18 +307,21 @@ window.WorldSets = function (W) {
     }`);
   function sky(cam, o) {
     const v = cam.view, p = cam.proj;
-    gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.BLEND);
     skyProg.use({ ...air(o), uEye: cam.eye, uLens: [p[8], p[9], 1/p[0], 1/p[5]], uR: [v[0], v[4], v[8]], uU: [v[1], v[5], v[9]], uF: [-v[2], -v[6], -v[10]] });
     W.fullscreen();
-    gl.depthMask(true);
+    gl.depthMask(true); gl.depthFunc(gl.LESS);
   }
 
   /* ---------- the wet ground: a real mirror picture, dragged into streaks and broken by dry patches ---------- */
   let glassy = null;
   /** draw(cam) once upside down into a small picture; ground() then lays it on the floor at height y */
+  const kept = new Map();                                    // the small pictures of the warm-up do not disturb the real ones
   function mirror(S, y, draw) {
-    const cam = S.cam, w = Math.max(2, Math.round(cam.res[0]*0.4)), h = Math.max(2, Math.round(cam.res[1]*0.4));
-    if (!glassy || glassy.w !== w || glassy.h !== h) { glassy?.dispose(); glassy = W.target(w, h, { depth: true }); }
+    const cam = S.cam, few = W.lite.on, w = few ? 2 : Math.max(2, Math.round(cam.res[0]*0.4)), h = few ? 2 : Math.max(2, Math.round(cam.res[1]*0.4)), use = S.warming ? 1 : 0;
+    glassy = kept.get(use);
+    if (!glassy || glassy.w !== w || glassy.h !== h) { glassy?.dispose(); glassy = W.target(w, h, { depth: true }); kept.set(use, glassy); }
+    if (few) return void S.bind();
     glassy.bind();
     gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const flip = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2*y, 0, 1]), view = M.mul(cam.view, flip);
@@ -299,7 +331,7 @@ window.WorldSets = function (W) {
   const groundProg = W.program(`
     uniform mat4 uVP; uniform vec3 uEye; uniform vec4 uGround; out vec3 vW;
     void main() { ${quad} vec2 p = (q*2.0 - 1.0)*uGround.y; vW = vec3(uEye.x + p.x, uGround.x, uEye.z + p.y); gl_Position = uVP*vec4(vW, 1.0); }`, `${W.HASH}${W.LAMPS}${NOISE}${AIR}
-    uniform sampler2D uMirror; uniform vec2 uRes; uniform vec4 uGround, uRoad; uniform vec3 uAmb; uniform float uTime, uWet;
+    uniform sampler2D uMirror; uniform vec2 uRes; uniform vec4 uGround, uRoad; uniform vec3 uAmb; uniform float uTime, uWet, uDry;
     in vec3 vW; out vec4 o;
     void main() {
       vec3 v = vW - uEye; float far = length(v); v /= far;
@@ -310,7 +342,8 @@ window.WorldSets = function (W) {
       float rough = mix(0.050, 0.010, wet), k = 1.0/(1.0 + far*0.035);
       uv += tilt*vec2(0.012, 0.05)*(0.35 + 0.65*(1.0 - wet))*(0.4 + k);
       vec3 r = vec3(0.0); float sum = 0.0;
-      for (int i = 0; i < 6; i++) {                                 // what it mirrors, dragged toward us as wet stone does
+      if (uDry > 0.5) { r = hazeCol(normalize(vec3(v.x, 0.35*abs(v.y), v.z)))*(0.55 + 0.45*mid); sum = 1.0; }      // the light level: the wet road mirrors only the glow of the air
+      else for (int i = 0; i < 6; i++) {                                 // what it mirrors, dragged toward us as wet stone does
         float s = (float(i) + h21(gl_FragCoord.xy))/6.0, w = exp(-s*2.6);
         r += texture(uMirror, uv + vec2((h21(gl_FragCoord.yx + float(i)*7.0) - 0.5)*rough*0.35, (s - 0.25)*rough*4.0)).rgb*w; sum += w;
       }
@@ -329,7 +362,7 @@ window.WorldSets = function (W) {
     }`);
   function ground(cam, o) {
     solidState();
-    groundProg.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uGround: [o.y ?? 0, o.size ?? 1600, 0, 0], uMirror: glassy.tex[0], uRes: cam.res, uAmb: o.amb || [0.05, 0.06, 0.06], uRoad: o.road || [0, 0, 0, 0], uTime: 0, uWet: o.wet ?? 0 });
+    groundProg.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uGround: [o.y ?? 0, o.size ?? 1600, 0, 0], uMirror: glassy.tex[0], uRes: cam.res, uAmb: o.amb || [0.05, 0.06, 0.06], uRoad: o.road || [0, 0, 0, 0], uTime: 0, uWet: o.wet ?? 0, uDry: W.lite.on ? 1 : 0 });
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -369,7 +402,7 @@ window.WorldSets = function (W) {
   }
 
   /* ---------- flat pictures: two bare trees, a neem and a peepal, painted once ---------- */
-  const treePics = (() => {
+  const treePics = W.lazy(() => {
     const c = document.createElement('canvas'); c.width = 4096; c.height = 1024;
     const g = c.getContext('2d'), rnd = n => { const x = Math.sin(n*127.1 + 311.7)*43758.5453; return x - Math.floor(x); };
     let n = 0; g.strokeStyle = '#fff'; g.lineCap = 'round';
@@ -385,10 +418,10 @@ window.WorldSets = function (W) {
       n = seed; limb(x, 1024, a, 205, 44, 6);
       g.fillStyle = '#fff';                                     // the crown: clumps of leaves, with sky between them
       for (let i = 0; i < leaves; i++) { const c = Math.floor(rnd(i*3 + seed)*26), ca = rnd(c + seed*7)*6.283, cr = Math.sqrt(rnd(c + seed*9)), cx = x + Math.cos(ca)*cr*330, cy = 395 + Math.sin(ca)*cr*250, b = rnd(i*5 + seed)*6.283, r = Math.pow(rnd(i*7 + seed), 0.6)*118;
-        g.save(); g.translate(cx + Math.cos(b)*r, cy + Math.sin(b)*r*0.8); g.rotate(rnd(i*11)*6.283); g.beginPath(); g.ellipse(0, 0, long, wide*0.55, 0, 0, 7); g.fill(); g.restore(); }
+        g.beginPath(); g.ellipse(cx + Math.cos(b)*r, cy + Math.sin(b)*r*0.8, long, wide*0.55, rnd(i*11)*6.283, 0, 7); g.fill(); }
     });
     return W.texture(4096, 1024, { data: c, mips: true });
-  })();
+  });
   const cardProg = W.program(`
     uniform mat4 uVP; uniform vec3 uRight; in vec3 aP; in vec3 aS; out vec2 vQ; out vec3 vW; flat out float vI;
     void main() { ${quad} vQ = q; vI = aS.z; vW = aP + uRight*(q.x - 0.5)*aS.x + vec3(0.0, q.y*aS.y, 0.0); gl_Position = uVP*vec4(vW, 1.0); }`, `${W.LAMPS}${AIR}
@@ -401,14 +434,15 @@ window.WorldSets = function (W) {
     }`);
   const cardMesh = W.mesh(cardProg, [['aP', 3], ['aS', 3]], { divisor: 1 });
   function trees(cam, data, o) {                               // [x, y, z, width, height, which]
+    if (W.bare) return;                                       // the very first picture is dark: its trees may come a moment later
     solidState();
     cardMesh.update(data);
-    cardProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uRight: [cam.view[0], 0, cam.view[8]], uTex: treePics });
+    cardProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uRight: [cam.view[0], 0, cam.view[8]], uTex: treePics() });
     cardMesh.instanced();
   }
 
   /* ---------- what the screens show: eight pictures, painted once ---------- */
-  const pictures = (() => {
+  const pictures = W.lazy(() => {
     const N = 512, c = document.createElement('canvas'); c.width = N*4; c.height = N*3;
     const g = c.getContext('2d'), say = window.WORLD_WORDS, rnd = n => { const x = Math.sin(n*127.1 + 311.7)*43758.5453; return x - Math.floor(x); };
     const MONO = 'Consolas, "SF Mono", Menlo, monospace', SANS = '"Public Sans", "Segoe UI", sans-serif';
@@ -461,12 +495,12 @@ window.WorldSets = function (W) {
     const t = W.texture(N*4, N*3, { data: c, mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
     if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
-  })();
+  });
 
   /* ---------- lights ---------- */
   const glowProg = W.program(`
     uniform mat4 uView, uProj; in vec3 aP; in vec4 aC; in float aR; out vec4 vC; out vec2 vU; out float vFlat;
-    void main() { ${quad} vU = q*2.0 - 1.0; vFlat = aR < 0.0 ? 1.0 : 0.0; vec4 v = uView*vec4(aP, 1.0); v.xy += vU*abs(aR)*3.0*vec2(1.0, 1.0 - 0.7*vFlat); vC = aC; gl_Position = uProj*v; }`, `
+    void main() { ${quad} vU = (q*2.0 - 1.0)*(aC.a < 0.06 ? 0.8 : 1.0); vFlat = aR < 0.0 ? 1.0 : 0.0; vec4 v = uView*vec4(aP, 1.0); v.xy += vU*abs(aR)*3.0*vec2(1.0, 1.0 - 0.7*vFlat); vC = aC; gl_Position = uProj*v; }`, `
     in vec4 vC; in vec2 vU; in float vFlat; out vec4 o;   // a negative radius is light lying on a floor: flat, with no disc in it
     void main() { float d = length(vU)*3.0; o = vec4(vC.rgb*vC.a*mix(smoothstep(1.0, 0.6, d) + 0.34*exp(-d*d*0.7)*smoothstep(3.0, 2.0, d), exp(-d*d*0.8)*smoothstep(3.0, 1.5, d), vFlat), 0.0); }`);
   const glowMesh = W.mesh(glowProg, [['aP', 3], ['aC', 4], ['aR', 1]], { divisor: 1 });
@@ -632,7 +666,7 @@ window.WorldSets = function (W) {
     g.restore();
     return W.texture(w*POSES, h, { data: c, mips: true });
   }
-  const figures = figureAtlas();
+  const figures = W.lazy(figureAtlas);
   const figureProg = W.program(`
     uniform mat4 uView, uProj; uniform vec3 uLife; uniform float uUp; in vec3 aP; in float aH, aPose, aLit, aW; out vec2 vQ; out float vPose, vLit;
     void main() { ${quad} vec4 v = uView*vec4(aP, 1.0); v.xy += vec2((q.x - 0.5)*aH*0.5*abs(aW) + uLife.x*sin(uLife.z*0.8 + aPose*2.1)*q.y*q.y, q.y*aH*uUp); vQ = vec2(aW < 0.0 ? 1.0 - q.x : q.x, 1.0 - q.y); vPose = aPose; vLit = aLit; gl_Position = uProj*v; }`, `
@@ -661,7 +695,7 @@ window.WorldSets = function (W) {
   function people(cam, data, { life = [0, 0, 0], side = [0, 0], light = [0, 0, 0], rim = [1.0, 0.72, 0.42] } = {}) {
     solidState();
     figureMesh.update(data);
-    figureProg.use({ uView: cam.view, uProj: cam.proj, uLife: life, uTex: figures, uRimC: rim, uUp: cam.flip ? -1 : 1, uSide: side, uSideC: light });
+    figureProg.use({ uView: cam.view, uProj: cam.proj, uLife: life, uTex: figures(), uRimC: rim, uUp: cam.flip ? -1 : 1, uSide: side, uSideC: light });
     figureMesh.instanced();
   }
 
@@ -766,12 +800,12 @@ window.WorldSets = function (W) {
     if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
   }
-  const painted = new Map(['reel', 'ask', 'verified', 'unverified', 'danger', 'question', 'yes', 'stop'].map(name => [name, paintScreen(name)]));
+  const SCREENS = ['ask', 'verified', 'unverified', 'danger', 'question', 'yes', 'stop'], painted = new Map(SCREENS.map(name => [name, W.lazy(() => paintScreen(name))]));
 
   /* ---------- posters: a painted panel of any size standing in the scene, lit by itself and by the lamps ---------- */
   const PAINTED = (() => {
     const say = window.WORLD_WORDS.gap, SANS = '"Public Sans", "Segoe UI", sans-serif', SERIF = 'Gloock, Georgia, serif', made = {};
-    const paint = (name, w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); made[name] = W.texture(w, h, { data: c, mips: true }); };
+    const paint = (name, w, h, draw) => { made[name] = W.lazy(() => brush(w, h, draw)); }, brush = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); return W.texture(w, h, { data: c, mips: true }); };
     const put = (g, text, x, y, size, colour, { font = SANS, weight = 600, align = 'left', wide = 1e9 } = {}) => { g.font = `${weight} ${size}px ${font}`; const m = g.measureText(text).width; if (m > wide) g.font = `${weight} ${size*wide/m}px ${font}`; g.fillStyle = colour; g.textAlign = align; g.fillText(text, x, y); };
     const fill = (g, colour, x, y, w, h, r = 0) => { g.fillStyle = colour; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
     const someone = (g, x, y, s, colour) => { g.fillStyle = colour; g.beginPath(); g.ellipse(x, y - s*0.42, s*0.27, s*0.34, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(x, y + s*0.52, s*0.62, s*0.48, 0, Math.PI, 0); g.fill(); };
@@ -804,6 +838,10 @@ window.WorldSets = function (W) {
     paint('advice', 1024, 640, (g, w, h) => { fill(g, '#070b0a', 0, 0, w, h); fill(g, '#0b1210', 40, 150, w - 80, h - 190, 10); g.strokeStyle = '#2b3a35'; g.lineWidth = 6; g.beginPath(); for (let x = 0; x < 18; x++) g.lineTo(80 + x*50, 430 + (x < 7 ? Math.sin(x*1.3)*70 : 0)); g.stroke(); put(g, say.advice, 60, 108, 82, '#6d7f78', { weight: 700 }); });
     paint('board', 1024, 180, (g, w, h) => { fill(g, '#13201c', 0, 0, w, h); put(g, say.advice, w/2, 128, 116, '#e6f6ee', { align: 'center', font: SERIF, weight: 400 }); });
     paint('online', 512, 160, (g, w, h) => { fill(g, '#0d6b48', 0, 0, w, h, 80); fill(g, '#8dffcb', 52, 50, 60, 60, 30); put(g, say.online, 142, 110, 92, '#ffffff', { weight: 700 }); });
+    paint('review', 768, 1000, (g, w, h) => {                 // cases.3 again: the same line, the same switch turned off
+      fill(g, '#04110c', 0, 0, w, h); fill(g, '#0d2a20', 0, 0, w, 120); g.font = '500 92px Consolas, "SF Mono", Menlo, monospace'; g.fillStyle = '#d9fff0'; g.textAlign = 'center'; window.WORLD_WORDS.review.forEach((text, i) => g.fillText(text, w/2, 300 + i*112, w - 70));
+      g.strokeStyle = g.fillStyle = '#8dffcb'; g.lineWidth = 20; g.beginPath(); g.roundRect(204, 580, 360, 180, 90); g.stroke(); g.beginPath(); g.arc(300, 670, 54, 0, 7); g.fill();
+    });
     // the plates on the gates of slide 8, and the one on the breaker
     const plate = (name, text, ground, ink, draw) => paint(name, 512, 512, g => { g.beginPath(); g.arc(256, 256, 250, 0, 7); g.fillStyle = ink; g.fill(); g.beginPath(); g.arc(256, 256, 232, 0, 7); g.fillStyle = ground; g.fill(); g.strokeStyle = g.fillStyle = ink; g.lineWidth = 13; g.lineCap = g.lineJoin = 'round'; draw(g); put(g, text, 256, 432, 84, ink, { align: 'center', weight: 800, wide: 270 }); });
     const [a, b, c, d] = window.WORLD_WORDS.gates;
@@ -825,7 +863,7 @@ window.WorldSets = function (W) {
   /** name: which painting; at: its middle; half: half its width and height; on: its own light; paper: how it takes the light of the lamps */
   function poster(cam, name, at, [w, h], o, { yaw = 0, on = 1, paper = 1 } = {}) {
     solidState(); const c = Math.cos(yaw), s = Math.sin(yaw);
-    posterProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uAt: at, uRight: [c*w, 0, -s*w], uUp: [0, h, 0], uN: [s, 0, c], uTex: PAINTED[name], uOn: on, uPaper: paper, uAmb: o.amb || [0.1, 0.1, 0.1] });
+    posterProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uAt: at, uRight: [c*w, 0, -s*w], uUp: [0, h, 0], uN: [s, 0, c], uTex: PAINTED[name](), uOn: on, uPaper: paper, uAmb: o.amb || [0.1, 0.1, 0.1] });
     gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -896,8 +934,8 @@ window.WorldSets = function (W) {
       }
       o = vec4(col*uDim*(1.0 - uFogTop*smoothstep(0.50, 1.0, vL.y)), uMode > 0.5 ? 0.0 : 0.3);
     }`);
-  const phoneMesh = (() => {
-    const out = [], { w, h, d, r } = PHONE, e = 0.014, NX = 56, NY = 116;
+  const phoneMesh = W.lazy(() => {
+    const out = [], { w, h, d, r } = PHONE, e = 0.014, NX = 1, NY = 116;
     const halfAt = (y, hw, hh, rad) => { const over = Math.abs(y) - (hh - rad); return over <= 0 ? hw : hw - rad + Math.sqrt(Math.max(0, rad*rad - over*over)); };
     const flat = (z, nz, part, nx, ny) => {
       const rowY = j => { const t = j/ny*2 - 1; return (h - e)*Math.sign(t)*(1 - Math.pow(1 - Math.abs(t), 1.35)); };      // rows crowd to the round corners
@@ -913,18 +951,21 @@ window.WorldSets = function (W) {
     const point = (i, k) => { const [cx, cy, nx, ny] = ring[i % ring.length], [rad, z, no, nz] = across[k]; return [cx + nx*rad, cy + ny*rad, z, nx*no, ny*no, nz, 1, 0]; };
     for (let i = 0; i < ring.length; i++) for (let k = 0; k < 8; k++) out.push(...point(i, k), ...point(i + 1, k), ...point(i, k + 1), ...point(i, k + 1), ...point(i + 1, k), ...point(i + 1, k + 1));
     return W.mesh(phoneProg, [['aPos', 3], ['aNor', 3], ['aPart', 2]], { data: out });
-  })();
+  });
   /** mode 'body' draws it whole, 'glass' lays only its reflections and lit marks over what is behind the glass, 'depth' only blocks */
   function phone(cam, o) {
     const mode = o.mode || 'body';
     solidState();
     if (mode === 'glass') { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -1); }
     if (mode === 'depth') gl.colorMask(false, false, false, false);
-    phoneProg.use({ uVP: cam.vp, uModel: o.model, uCam: cam.eye, uKey: o.key, uA: painted.get(o.screen), uB: painted.get(o.next || o.screen), uSwap: o.swap ?? 0, uOn: o.on ?? 1, uReveal: o.reveal ?? 2,
+    phoneProg.use({ uVP: cam.vp, uModel: o.model, uCam: cam.eye, uKey: o.key, uA: painted.get(o.screen)(), uB: painted.get(o.next || o.screen)(), uSwap: o.swap ?? 0, uOn: o.on ?? 1, uReveal: o.reveal ?? 2,
       uMode: mode === 'glass' ? 1 : 0, uTime: o.time || 0, uNoise: o.noise || 0, uGlassy: o.glassy ?? 1, uDim: o.dim ?? 1, uFogTop: o.fog || 0, uTint: o.tint || [1, 1, 1], uBack: o.back || [0, 0, 0], uCrack: o.crack || [0, 0, 0, 0],
       uBulge: o.bulge || [0, 0, 0, 0], uBump: o.bump || [0.3, 0.3, 0, 0], uLift: o.lift || 0 });
-    phoneMesh.draw();
+    phoneMesh().draw();
     gl.colorMask(true, true, true, true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true);
   }
-  return { boxes, keepBoxes, sky, mirror, ground, wire, flood, trees, phone, poster, rain, glows, lines, glyphs, idOf, people };
+  /** everything slow to make, one small job at a time, for the quiet moments before it is needed */
+  const chores = () => [() => { treePics(); W.bare = false; }, ...W.programs.filter(p => p !== quickProg).map(p => p.begin), () => W.atlas, figures, phoneMesh, ...painted.values(), ...Object.values(PAINTED)];
+  const FIRST = [quickProg, skyProg, groundProg, wireProg];   // what the first picture is made with
+  return { chores, first: FIRST, boxes, keepBoxes, sky, mirror, ground, wire, flood, trees, phone, poster, rain, glows, lines, glyphs, idOf, people };
 };

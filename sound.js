@@ -8,7 +8,7 @@ window.Sound = () => {
   if (!Audio) return null;
   const LEVEL = 0.47;                    // the whole output at volume 7
   let ac, master, out, meter, bus, drone, shade, room, noise, air, muted = false, was = '', volume = 7;
-  let seed = 7, nextPulse = 0, still = false, held;
+  let seed = 7, nextPulse = 0, nextGroan = 0, still = false, held;
   const random = () => (seed = seed*16807 % 2147483647)/2147483647; // repeatable, so loudness can be measured
 
   function start() {
@@ -41,6 +41,12 @@ window.Sound = () => {
       o.connect(new GainNode(ac, { gain })).connect(shade);
       o.start();
     }
+    // two low strings a hair apart, so the hum slowly breathes against itself
+    for (const [frequency, gain] of [[55, 0.075], [55.31, 0.075], [82.63, 0.035]]) {
+      const o = new OscillatorNode(ac, { type: 'sawtooth', frequency });
+      o.connect(new GainNode(ac, { gain })).connect(shade);
+      o.start();
+    }
     shade.connect(drone).connect(master);
     // ventilation a long way off: the room tone, there whenever there is any sound at all
     air = new GainNode(ac, { gain: 0.045 });
@@ -48,13 +54,30 @@ window.Sound = () => {
     fan.connect(new BiquadFilterNode(ac, { type: 'lowpass', frequency: 240 })).connect(air);
     air.connect(master);
     air.connect(room);
+    // a thin wind that wanders in pitch and from one ear to the other
+    const wind = new BiquadFilterNode(ac, { type: 'bandpass', frequency: 760, Q: 9 }), ear = new StereoPannerNode(ac, { pan: 0 });
+    fan.connect(wind).connect(new GainNode(ac, { gain: 0.9 })).connect(ear).connect(air);
+    wander(wind.frequency, 0.043, 330);
+    wander(ear.pan, 0.071, 0.8);
     fan.start();
     // the one low note that is held while the world is stopped
     held = new GainNode(ac, { gain: 0 });
     const low = new OscillatorNode(ac, { type: 'sine', frequency: 82.4 });
     low.connect(held).connect(master);
     low.start();
+    for (const [frequency, gain] of [[82.71, 0.55], [123.6, 0.3]]) { // a second voice that beats against it, and a fifth above
+      const o = new OscillatorNode(ac, { type: 'sine', frequency });
+      o.connect(new GainNode(ac, { gain })).connect(held);
+      o.start();
+    }
     hush(still);
+  }
+
+  // a value that drifts slowly up and down for as long as the deck is open
+  function wander(param, rate, depth) {
+    const o = new OscillatorNode(ac, { type: 'sine', frequency: rate });
+    o.connect(new GainNode(ac, { gain: depth })).connect(param);
+    o.start();
   }
 
   // one-shots go through their own bus, so a skipped move takes its pending sounds with it
@@ -118,6 +141,10 @@ window.Sound = () => {
   }
   // the switch: one deep, soft, heavy thing, felt more than heard
   function thud() { ping(58, 31, 1.6, 0.34, 0, 'sine', 0.045); burst('lowpass', 150, 0.5, 0.2, 0, 0.045); }
+  // रुको arrives: one low struck bell, let ring in the empty room
+  function bell() { for (const [f, level, length] of [[82.4, 0.20, 5.5], [123.6, 0.10, 4.5], [196.4, 0.05, 3.2], [331, 0.022, 2.2]]) ping(f, f*0.998, length, level, 0, 'sine', 0.02); }
+  // far off, something large settles in its frame
+  function groan() { const f = 92 + 40*random(); ping(f, f*0.86, 5.5, 0.035, 0, 'triangle', 2.2); ping(f*2.76, f*2.5, 3.5, 0.008, 0.6, 'sine', 1.4); }
   // window after window: one, two, then rain
   function windows() {
     for (let i = 0, when = 0; when < 4.2; i++, when += Math.max(0.035, 0.62*0.86**i)) {
@@ -127,7 +154,7 @@ window.Sound = () => {
   function chord() { for (const [i, f] of [110, 164.8, 220, 277.2, 329.6].entries()) ping(f, f, 7, 0.085, 1.1 + 0.07*i, i ? 'sine' : 'triangle', 1.3); }
 
   const SOUNDS = {
-    runaway, thud, windows, chord,
+    runaway, thud, bell, windows, chord,
     impact() { ping(80, 38, 1.4, 0.18); burst('lowpass', 380, 0.6, 0.11, 0, 0.04); },                    // gate, lever, seal
     lock() { burst('bandpass', 1900, 0.09, 0.06); ping(90, 45, 0.6, 0.12); },
     layer() { burst('bandpass', 700, 1.2, 0.11, 0, 0.5); ping(73, 40, 1.1, 0.11, 0.25); },               // a layer opens
@@ -141,6 +168,7 @@ window.Sound = () => {
   const BY_NAME = [
     ['runaway', /^runaway$/],
     ['thud', /^thrown$/],
+    ['bell', /^ruko$/],
     ['windows', /^spread$/],
     ['chord', /^spell$/],
     ['impact', /^(slam|seal|tear|stopAll|gate|gap$)/],
@@ -170,6 +198,7 @@ window.Sound = () => {
       if (!ac) return;
       const t = ac.currentTime, off = silent || muted;
       if (!off && !paused && beat && t >= nextPulse) { ping(62, 50, Math.min(0.4, beat), ending ? 0.02 : 0.09*Math.min(1, beat)); nextPulse = t + beat; }
+      if (!off && !paused && !stopped && !ending && beat && t >= nextGroan) { if (nextGroan) groan(); nextGroan = t + 8 + 7*random(); }
       const level = Math.round(tension*50)/50, now = `${off} ${level} ${!!paused} ${!!stopped} ${!!ending}`;
       if (now === was) return;
       const cut = was.startsWith('true') && !paused;

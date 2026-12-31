@@ -13,6 +13,7 @@ window.WORLD_WORDS = {
     suspects: 'Known suspects', fresh: 'New account', tag: 'NEW',
     advice: 'AI advice', online: 'online',
   },
+  review: ['automatic', 'review: off'],                   // solution.4: the monitor of cases.3, as its switch stood
   gates: ['16C', '2027', 'DRAFT', '@valid'],            // slide 8, the plates on the gates
   record: ['what failed', 'how it was stopped', 'what changed'], // solution.3, cut into the stones
   // the phone: our own mock-up, no real app, bank, logo or person

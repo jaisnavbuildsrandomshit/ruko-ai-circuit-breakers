@@ -3,6 +3,7 @@
 //       M sound, - + volume, F fullscreen, S notes, Home the opening screen.
 // URL:  #slide or #slide.beat   ?static=1 finished pictures   ?t=1.2 one exact moment of a beat
 //       ?nogl=1 plain fallback  ?perf=1 frame times           ?print=1 one page per slide, for a PDF
+//       ?quality=full|light|still forces a level that the deck otherwise picks for itself
 'use strict';
 (() => {
   const DECK = window.DECK;
@@ -16,6 +17,7 @@
   const FALLING = new Set(['h1', 'h', 'line', 'idea']); // these resolve out of falling code, and later fall
   const GLYPHS = [...'०१२३४५६७८९0123456789ABCDEF₹'];
   const FACES = ['400 32px Gloock', '500 32px "Public Sans"', '400 32px "IBM Plex Mono"', '400 32px "Tiro Devanagari Hindi"'];
+  const QUALITY = query.get('quality');
   const LAST = DECK.length - 1, RUKO = DECK.findIndex(slide => slide.id === 'ruko');
   const lastBeat = s => DECK[s].beats.length - 1;
   // from the rewind on slide 4 to the moment the power comes back (the beat with the step impact.2) the world stands still
@@ -36,9 +38,12 @@
     return node;
   };
   const row = id => window.WORLD_TABLE.find(one => one.id === id); // the same times with or without the 3D
-  const graphemes = new Intl.Segmenter();
+  // letters with their marks, as one reads them; older Firefox has no Segmenter, so there marks are gathered by hand
+  const graphemes = window.Intl?.Segmenter ? new Intl.Segmenter() : {
+    *segment(text) { for (const m of text.matchAll(/\P{M}(?:\p{M}|\u200d\P{M})*/gu)) yield { segment: m[0], index: m.index }; } };
 
-  let W = null, sound = null;
+  let vw = innerWidth, vh = innerHeight;
+  let W = null, sound = null, todo = null;
   let slide = -1, beat = 0, t = 0, paused = false, end = 0, clock = 0, ghosts = [];
   let lines = [], cues = [], heard = 0, rate = 1, step = null;
   let moneyAt = -99; // the second of this beat at which the payment line starts to retype
@@ -87,6 +92,7 @@
       if (opt.gl) node.classList.add('gl-only');
       if (opt.pin || opt.xy) { node.classList.add('pin'); node.dataset.align = opt.align || 'centre'; frame.append(node); }
       else zone(where).append(node);
+      if (kind === 'idea') node.parentNode.classList.add('opening');
       return { node, kind, text, opt, spec, fresh, seed: i + 1, v: 0, glyphs: null };
     });
   }
@@ -195,7 +201,7 @@
       node.firstChild.textContent = text.slice(0, n);
       node.lastChild.textContent = text.slice(n);
     }
-    if (opt.count) { // a number that climbs to its final figure, never past it
+    if (opt.count && node.textContent !== text) { // a number that climbs to its final figure, never past it
       const figure = text.match(/\d[\d,]*/)[0], p = REDUCED ? 1 : 1 - (1 - clamp(age/line.dur))**3;
       node.textContent = p >= 1 ? text : text.replace(figure, Math.round(figure.replace(/,/g, '')*p).toLocaleString('en-IN'));
     }
@@ -207,20 +213,30 @@
     }
     if (opt.missing) node.lastChild.style.opacity = smooth((now - opt.missing)/0.5)*(REDUCED ? 1 : 0.8 + 0.2*Math.cos((now - opt.missing)*1.9)); // it breathes
     line.v = v*(1 - gone)*(line.lost ? 0 : 1);
-    node.style.opacity = line.glyphs ? 1 - gone : line.v;
+    const shown = line.glyphs ? 1 - gone : line.v;
+    if (line.shown !== shown) node.style.opacity = line.shown = shown;
   }
 
-  // where a line's words actually are, and the smallest box round several of them
+  // where a line's words actually are. Asking the page every frame made it lay everything out again, so each is measured
+  // once, from its own corner; relay() forgets it all when the screen changes
+  const sizeOf = line => line.size ||= { w: line.node.offsetWidth, h: line.node.offsetHeight };
   function textRect(line) {
-    const range = document.createRange();
-    range.selectNodeContents(line.glyphs ? line.node.firstChild : line.node);
-    return range.getBoundingClientRect();
+    if (!line.words || line.opt.count && line.last !== line.node.textContent) {
+      const range = document.createRange();
+      range.selectNodeContents(line.glyphs ? line.node.firstChild : line.node);
+      const r = range.getBoundingClientRect(), x = line.x ?? 0, y = line.y ?? 0;
+      line.words = { left: r.left - x, top: r.top - y, right: r.right - x, bottom: r.bottom - y };
+      if (line.opt.count) line.last = line.node.textContent;
+    }
+    const x = line.x ?? 0, y = line.y ?? 0, r = line.words;
+    return { left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y, width: r.right - r.left };
   }
   const join = (a, b) => !a ? b : { left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) };
 
   // labels stand at points of the world; where it has none to give, at the place in slides.js, so no word is lost
+  const edges = frame => frame === words ? { left: 0, top: 0, width: vw, height: vh } : frame.getBoundingClientRect();
   function place(line, frame) {
-    const { node, opt } = line, origin = frame.getBoundingClientRect(), { width, height } = origin;
+    const { node, opt } = line, origin = edges(frame), { width, height } = origin;
     const u = Math.min(width/100, height*0.017778);
     let x = opt.xy[0]*width, y = opt.xy[1]*height;
     const point = opt.pin && W?.project(opt.pin);
@@ -233,12 +249,12 @@
     const [dx, dy] = opt.at ?? [0, 0]; // beside or below the point, so the picture at the point shows
     x += dx*u;
     y += dy*u;
-    const w = node.offsetWidth, h = node.offsetHeight;
+    const { w, h } = sizeOf(line);
     const inside = (value, most, gap = 12) => Math.max(gap, Math.min(most - gap, value));
     const left = inside(opt.align === 'left' ? x : opt.align === 'right' ? x - w : x - w/2, width - w, width*0.02);
     const foot = line.kind === 'tag' ? height*(mates ? 0.918 : 0.938) : height; // labels keep off the footer
     // a row hangs from one line, high enough for its tallest
-    let top = mates ? Math.min(y - 2*u, foot - Math.max(...mates.map(o => o.node.offsetHeight))) : inside(y - h/2, foot - h);
+    let top = mates ? Math.min(y - 2*u, foot - Math.max(...mates.map(o => sizeOf(o).h))) : inside(y - h/2, foot - h);
     // a label never lies across a block of running text: it steps below it, or above if it came from there
     const blocks = new Map();
     for (const other of line.kind === 'card' ? [] : lines) { // but the payment card always stands in the same place
@@ -251,12 +267,14 @@
       const above = text.top - origin.top - h - 2*u, below = text.bottom - origin.top + 2*u;
       top = inside(y < (text.top + text.bottom)/2 - origin.top && above >= 12 ? above : below, height - h);
     }
-    node.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+    const to = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+    if (line.to !== to) node.style.transform = line.to = to;
+    line.x = +left.toFixed(1); line.y = +top.toFixed(1);
   }
 
   // where words stand, for the world to sink to black there: each zone's lines as one block, each label on its own
   function darks(frame) {
-    const origin = frame.getBoundingClientRect(), blocks = new Map(), pins = [];
+    const origin = edges(frame), blocks = new Map(), pins = [];
     // The world rounds its black off softly, which thins it at the corners of the words. Extra width mends that
     // without the black reaching further up or down into the picture.
     const u = Math.min(origin.width/100, origin.height*0.017778);
@@ -264,7 +282,7 @@
     for (const line of lines) {
       // no dark for a line that sits in the picture's own black, nor for the small line above a bottom block,
       // where the black would climb into the picture
-      if (line.v < 0.02 || line.kind === 'sr' || line.opt.bare || (line.kind === 'kicker' && line.node.closest('.z-low'))) continue;
+      if (line.v < 0.02 || line.kind === 'sr' || line.opt.bare || (line.kind === 'kicker' && line.node.parentNode.classList.contains('z-low'))) continue;
       const r = textRect(line);
       if (!r.width) continue;
       // रुको needs no help, the cut in the wire is dark already; a machine line sits over the picture it names, so it dims it less
@@ -291,6 +309,8 @@
       while (same < n && text[same] === one.was[same]) same++;
       n = Math.min(n, same + Math.floor((at - from)*28));
     }
+    if (node.typed === text + n) return;
+    node.typed = text + n;
     if (node.childElementCount !== 2) node.replaceChildren(el('span'), el('span', 'rest'));
     if (node.firstChild.textContent !== text.slice(0, n)) node.firstChild.textContent = text.slice(0, n);
     if (node.lastChild.textContent !== text.slice(n)) node.lastChild.textContent = text.slice(n);
@@ -433,6 +453,7 @@
     beat = b;
     step = one.world;
     lines = build(list, words);
+    picture = '';
     const settled = row(step).settle, seconds = DECK[s].seconds[b];
     rate = one.speed ?? Math.max(1, seconds ? settled/seconds : 1);
     if (restart) W?.goto(step, { instant: still || one.still || STATIC });
@@ -467,6 +488,7 @@
     heard = 0;
     moneyAt = -99;
     schedule(4);
+    picture = '';
     t = 0;
     paused = false;
     sound?.hush();
@@ -479,6 +501,7 @@
   const ended = () => slide >= 0 && beat === lastBeat(slide) && t >= end;
   function waiting() {
     if (ended()) watched.add(slide);
+    if (todo && slide === 0) return true; // the rest of the city is still being made ready
     return !STILL && slide >= 0 && !watched.has(slide);
   }
   let pressed = -1e9;
@@ -502,12 +525,33 @@
 
   /* ---------- one frame ---------- */
 
+  // The still level: each beat's picture is drawn once, or once for each thing that must be seen to happen: [from when, which moment]
+  const MOMENTS = { 'ruko.1': [[0, 3.6], ['drain', 8.2], ['thrown', 13]], 'end.1': [[0, 6.4], ['spell', 12]], 'cases.2': [[0, 1.2], ['art', 6]], 'cases.4': [[0, 4.6], ['out', 9]], 'gap.6': [[0, 2.6], ['hand', 5]],
+    'solution.5': [[0, 2.8], ['notVerified', 4.8], ['danger', 8]], 'solution.2': [[0, 4.2], ['stopped', 7]], 'estimate.2': [[0, 2.2], ['g2', 4.2], ['g3', 7]] };
+  let picture = '';
+  function drawStill(at) {
+    const when = name => typeof name === 'number' ? name : cues.find(c => c.name === name)?.at ?? 0;
+    const moment = STATIC || slide < 0 ? W.settled(step) : MOMENTS[step]?.findLast(([from]) => slide < 0 || at*rate >= when(from))?.[1] ?? W.settled(step);
+    const next = `${step} ${moment} ${vw} ${vh}`;
+    if (next === picture) return;
+    const first = !picture.startsWith(step + ' ');
+    picture = next;
+    if (first) W.goto(step, { instant: true });
+    const all = lines.map(line => ({ line, v: line.v })); // the dark stands ready for every word of the beat
+    if (slide >= 0) for (const { line } of all) line.v = 1;
+    for (const line of lines) if (line.opt.xy) place(line, words);
+    W.frame({ w: vw, h: vh, dpr: W.soft ? Math.min(1, 700/vw) : Math.min(devicePixelRatio || 1, 1.5), darks: darks(words), frozenAt: slide < 0 ? 0 : moment });
+    for (const { line, v } of all) line.v = v;
+    if (!REDUCED) canvas.animate([{ opacity: first ? 0 : 0.35 }, { opacity: 1 }], 500);
+  }
   const timings = [], pixel = new Uint8Array(4);
   let last = null, raf = 0;
   function fallBack(why) {
     console.warn('3D unavailable, showing the plain fallback: ' + why);
     W = null;
+    todo = null;
     document.body.classList.add('nogl');
+    relay();
   }
   // the wire: how far through the twelve slides, and whether the world is stopped
   function wire(node, s, part, still) {
@@ -519,6 +563,7 @@
     const s = DECK[slide], now = SCRUB ?? t;
     const said = slide === RUKO && beat === 0 && cues.some(c => c.name === 'ruko' && c.at <= now*rate); // amber from the word itself
     const lap = s?.beats[beat].runaway && document.body.classList.contains('running') ? 6.2*clamp((now - 0.2)/6)**2.6 : 0;
+    document.body.classList.toggle('halted', said || stopped());
     wire($('progress'), slide, s ? (beat + clamp(now/(s.seconds[beat] ?? end)))/s.beats.length : 0, said || stopped());
     // while the deck runs away the wire overshoots the screen, and each lap adds a line above it
     const line = $('progress');
@@ -544,13 +589,13 @@
     $('next').hidden = STILL || paused || slide < 0 || slide === LAST || waiting();
     let tension = 0.2;
     try {
-      if (W) {
+      if (W && W.level === 'still' && SCRUB == null) drawStill(at);
+      else if (W) {
         W.frame({
-          time: STILL ? WORLD0 + at : clock, dt: STILL ? 0 : dt, w: innerWidth, h: innerHeight,
+          time: STILL ? WORLD0 + at : clock, dt: STILL ? 0 : dt, w: vw, h: vh, busy: !!todo,
           dpr: Math.min(devicePixelRatio || 1, 1.5), darks: darks(words), reduced: REDUCED,
           rate, pause: paused || slide < 0, frozenAt: SCRUB != null ? SCRUB*rate : STATIC ? W.settled(step) : null,
         });
-        tension = slide < 0 ? 0.1 : W.tension();
         if (PERF) { // reading a pixel back makes the CPU wait until the GPU has really finished
           const gl = canvas.getContext('webgl2');
           gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -558,8 +603,10 @@
           if (timings.length > 600) timings.shift();
         }
       }
+      if (W) tension = slide < 0 ? 0.1 : W.tension();
       for (const line of lines) if (line.opt.xy) place(line, words);
     } catch (err) { fallBack(err.message); }
+    if (todo) work();
     drop();
     progress();
     while (heard < cues.length && cues[heard].at <= t*rate) sound?.cue(step, cues[heard++].name);
@@ -656,7 +703,7 @@
       if (Math.abs(dx) > 40) once(dx < 0 ? next : prev); // a plain tap arrives as a click
     }, { passive: true });
     addEventListener('hashchange', jump);
-    addEventListener('resize', () => lines.forEach(settle)); // letters are measured again at the new size
+    addEventListener('resize', relay);
     document.addEventListener('visibilitychange', () => {
       cancelAnimationFrame(raf);
       last = null;
@@ -665,26 +712,32 @@
     });
   }
 
+  /** the screen has a new size, or a font came late: letters and places are measured again */
+  function relay() {
+    vw = innerWidth; vh = innerHeight;
+    lines.forEach(settle);
+    for (const line of lines) { line.x = line.y = line.to = line.size = line.words = undefined; line.node.style.transform = ''; }
+    picture = '';
+  }
   function loaded(share) {
     $('loaded').textContent = `${Math.round(100*share)}%`;
     wire($('progress'), 0, share*DECK.length, false);
   }
-  // The GPU compiles an effect the first time it draws it, which can freeze the show for seconds.
-  // So every picture is drawn once, small and out of sight, before the first press.
-  async function warm() {
-    const gl = canvas.getContext('webgl2');
-    canvas.style.visibility = 'hidden';
-    const all = new Set(DECK.flatMap(s => s.beats.map(b => b.world)));
-    let done = 0, since = performance.now();
-    for (const id of all) {
-      W.goto(id, { instant: true });
-      for (const part of [0.15, 0.55, 1]) W.frame({ time: WORLD0, dt: 0, w: 320, h: 180, dpr: 1, darks: [], reduced: false, frozenAt: W.settled(id)*part });
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // wait for the GPU here, not during the talk
-      loaded(++done/all.size);
-      // let the loading line move now and then, without waiting a whole frame for every picture
-      if (performance.now() - since > 150) { await new Promise(requestAnimationFrame); since = performance.now(); }
-    }
-    canvas.style.visibility = '';
+  // The GPU compiles an effect the first time it draws it, which can freeze the show. So only the first picture is made
+  // before the first press; all the others are painted, built and drawn once, small and out of sight, in the gaps
+  // between the frames of the opening screen and slide 1 (which cannot be left before this is done).
+  function prepare() {
+    const ids = [...new Set(DECK.flatMap(s => s.beats.map(b => b.world)))], { paint: jobs, ready, draw } = W.jobs(ids);
+    todo = { jobs, ready, late: performance.now() + 12000, draw: W.soft ? [] : draw }; // without a graphics chip even a small picture takes a while: each comes when it is due
+  }
+  function work() {
+    const began = performance.now(), room = slide < 0 ? 9 : 5;
+    do {
+      const list = todo.jobs.length ? todo.jobs : todo.ready() || performance.now() > todo.late ? todo.draw : null; // a driver that never says it is ready is not waited for
+      if (!list) return;
+      if (!list.length) { todo = null; return; }
+      try { list.shift()(); } catch (err) { todo = null; return fallBack(err.message); }
+    } while (performance.now() - began < room);
   }
 
   /* ---------- ?print=1: each slide's finished picture on its own landscape page ---------- */
@@ -777,25 +830,41 @@
     get paused() { return paused; },
     get gl() { return !!W; },
     get scale() { return W?.scale ?? 1; },
+    get level() { return W?.level ?? 'plain'; },
+    get warming() { return !!todo; },
     get sound() { return sound; },
   };
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); W = null; document.body.classList.add('nogl'); });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (W) fallBack('the graphics chip was lost'); });
   // a projector or a sleeping laptop can drop the GPU: show the plain view, then reload on the same step
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
   (async () => {
-    // fonts first: the letters are measured, and the world may draw with them
-    await Promise.race([Promise.all(FACES.map(f => document.fonts.load(f, 'aक₹'))), new Promise(r => setTimeout(r, 4000))]);
-    if (!query.has('nogl') && !query.has('print') && !STILL) loaded(0);
-    // let the loading line paint first: createWorld holds the page while it compiles
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const quick = !STILL && !query.has('print');
+    document.querySelector('.first').remove(); // the words of index.html have done their work
+    if (quick) {
+      loaded(0.4);
+      build([['line', window.HOLD_NOTE], ['hold', '\u00a0']].map(spec => ({ spec, zone: 'hold', fresh: true })), words); // something to read while the city loads
+    }
+    const fonts = Promise.all(FACES.map(f => document.fonts.load(f, 'aक₹'))).catch(() => {});
+    // let the loading line paint first; then the world starts its shaders, which compile while the fonts still come
+    await Promise.race([new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))), new Promise(done => setTimeout(done, 90))]);
     if (!query.has('nogl')) {
       try { W = window.createWorld(canvas); }
       catch (err) { fallBack(err.message); }
     }
+    if (quick) loaded(0.7);
+    // the letters are measured, and the world paints with them. If the fonts do not come in time, all goes on without them
+    let late = true;
+    await Promise.race([fonts.then(() => { late = false; }), new Promise(r => setTimeout(r, quick ? 1200 : 4000))]);
+    if (late) fonts.then(() => relay());
+    if (W && ['full', 'light', 'still'].includes(QUALITY)) W.setLevel(QUALITY);
+    else if (W && quick) {
+      try { W.measure({ w: vw, h: vh, dpr: devicePixelRatio || 1 }); }
+      catch (err) { fallBack(err.message); }
+    }
     document.body.classList.toggle('nogl', !W);
     if (query.has('print')) { $('preparing').remove(); return printView(); }
-    if (W && !STILL) await warm().catch(err => fallBack(err.message));
+    if (W && quick) prepare();
     $('preparing').remove();
     sound = window.Sound?.();
     listen();

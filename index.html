@@ -6,11 +6,17 @@
 <meta name="color-scheme" content="dark">
 <title>Circuit Breakers for AI: RUKO</title>
 <link rel="icon" href="data:,">
+<!-- on a slow line these words stand there within a second, long before the rest has come -->
+<style>html, body { margin: 0; background: #000; color: #ece8dd; } #preparing { position: fixed; left: 0; right: 0; bottom: 16vh; text-align: center; font: 15px/1.6 Consolas, monospace; color: #5cc977; } .first { display: block; margin-bottom: 18px; font: 600 20px/1.5 "Segoe UI", system-ui, sans-serif; letter-spacing: 0; color: #ece8dd; }</style>
+<script>
+// a true progress sign: how many of the files have come
+addEventListener('load', e => { if (e.target.src && (window.come = (window.come || 0) + 1) < 9) { const n = document.getElementById('loaded'); if (n) n.textContent = Math.round(4*window.come) + '%'; } }, true);
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="world" aria-hidden="true"></canvas>
-<p id="preparing"><span>Loading the city</span> <span id="loaded"></span></p>
+<p id="preparing"><span class="first">Circuit Breakers for AI<br>12 slides, about 6 minutes. Sound is optional.</span> <span>Loading the city</span> <span id="loaded"></span></p>
 <main id="words" class="frame"></main>
 <div id="part" class="chrome" aria-hidden="true"></div>
 <div id="sound" class="chrome" aria-hidden="true"></div>

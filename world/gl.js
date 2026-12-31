@@ -5,6 +5,10 @@ window.WorldGL = function (canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available');
   const float = !!gl.getExtension('EXT_color_buffer_float');
+  // Direct3D takes a flat value from the first corner of a triangle, WebGL from the last, and bridging that costs a whole extra
+  // stage for every triangle in the city. Here all corners of a triangle carry the same value, so the first will do
+  const flat = gl.getExtension('WEBGL_provoking_vertex');
+  flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
 
   // the lamps of the scene being drawn (scene.js fills them): every material that declares uLamp is lit by them
   const lamps = { uLamp: new Float32Array(12), uLampC: new Float32Array(9) };
@@ -19,7 +23,7 @@ window.WorldGL = function (canvas) {
 
   // compile in the background: asking whether a shader is ready makes the page wait for it, so nothing is
   // asked until it is first drawn, and all of them build at once (shortens the first load by seconds)
-  gl.getExtension('KHR_parallel_shader_compile');
+  const parallel = gl.getExtension('KHR_parallel_shader_compile'), programs = [];
   function program(vs, fs) {
     const make = (type, src) => {
       const s = gl.createShader(type);
@@ -27,17 +31,24 @@ window.WorldGL = function (canvas) {
       gl.compileShader(s);
       return [s, src];
     };
-    const p = gl.createProgram(), parts = [make(gl.VERTEX_SHADER, vs), make(gl.FRAGMENT_SHADER, fs)];
-    for (const [s] of parts) gl.attachShader(p, s);
+    const p = gl.createProgram();
+    let parts = null;
     // attribute places are fixed here, so vertex data can be set up without waiting either
     const a = {};
     let place = 0;
-    for (const [, type, names] of vs.matchAll(/(?<=^|[;{}\n])\s*in\s+(\w+)\s+([^;()]+);/g))        // the lookbehind lets two share a line
-      for (const name of names.split(',').map(n => n.trim())) { a[name] = place; gl.bindAttribLocation(p, place, name); place += type === 'mat4' ? 4 : 1; }
-    gl.linkProgram(p);
+    for (const [, type, names] of vs.matchAll(/(?:^|[;{}\n])\s*in\s+(\w+)\s+([^;()]+)(?=;)/g))        // the lookahead lets two share a line
+      for (const name of names.split(',').map(n => n.trim())) { a[name] = place; place += type === 'mat4' ? 4 : 1; }
+    function begin() {
+      if (parts) return;
+      parts = [make(gl.VERTEX_SHADER, vs), make(gl.FRAGMENT_SHADER, fs)];
+      for (const [s] of parts) gl.attachShader(p, s);
+      for (const name in a) gl.bindAttribLocation(p, a[name], name);
+      gl.linkProgram(p);
+    }
     let u = null;
     function ready() {
       if (u) return u;
+      begin();
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
         const why = parts.map(([s, src]) => gl.getShaderParameter(s, gl.COMPILE_STATUS) ? '' : gl.getShaderInfoLog(s) + '\n' + src.split('\n').map((l, i) => i + 4 + ' ' + l).join('\n'));
         throw new Error(gl.getProgramInfoLog(p) + why.join(''));
@@ -62,6 +73,12 @@ window.WorldGL = function (canvas) {
       for (const name in values) {
         const n = u[name], v = values[name];
         if (!n || v === undefined) continue;
+        if (n.type !== gl.SAMPLER_2D) {                         // most values are the same as last time: they are not sent again
+          const was = n.was;
+          if (typeof v === 'number') { if (was === v) continue; n.was = v; }
+          else if (was && was.length === v.length) { let i = 0; while (i < v.length && was[i] === v[i]) i++; if (i === v.length) continue; for (; i < v.length; i++) was[i] = v[i]; }
+          else n.was = Array.from(v);
+        }
         if (n.type === gl.SAMPLER_2D) { gl.activeTexture(gl.TEXTURE0 + n.unit); gl.bindTexture(gl.TEXTURE_2D, v); }
         else if (n.type === gl.FLOAT) n.size > 1 ? gl.uniform1fv(n.at, v) : gl.uniform1f(n.at, v);
         else if (n.type === gl.FLOAT_VEC2) gl.uniform2fv(n.at, v);
@@ -72,8 +89,12 @@ window.WorldGL = function (canvas) {
         else gl.uniform1i(n.at, v);
       }
     }
-    return { p, get u() { return ready(); }, a, use(values) { ready(); gl.useProgram(p); if (u.uLamp) set(lamps); if (u.uGrit) set({ uGrit: grit }); if (values) set(values); return this; }, set };
+    const made = { p, begin, ready, done: () => !!parts && (!parallel || gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)), get u() { return ready(); }, a, use(values) { ready(); gl.useProgram(p); if (u.uLamp) set(lamps); if (u.uGrit) set({ uGrit: grit }); if (values) set(values); return this; }, set };
+    programs.push(made);
+    return made;
   }
+  /** made the first time it is asked for */
+  const lazy = make => { let made; return () => made ??= make(); };
 
   function texture(w, h, { internal = gl.RGBA8, format = gl.RGBA, type = gl.UNSIGNED_BYTE, data = null, filter = gl.LINEAR, mips = false } = {}) {
     const t = gl.createTexture();
@@ -116,7 +137,7 @@ window.WorldGL = function (canvas) {
   }
 
   /** static or dynamic vertex data: attrs [[location, size]] interleaved; divisor 1 = per instance */
-  function mesh(prog, attrs, { data = null, index = null, divisor = 0, usage = gl.STATIC_DRAW } = {}) {
+  function mesh(prog, attrs, { data = null, divisor = 0, usage = gl.STATIC_DRAW } = {}) {
     const vao = gl.createVertexArray(), buf = gl.createBuffer(), stride = attrs.reduce((s, a) => s + a[1], 0);
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -132,11 +153,6 @@ window.WorldGL = function (canvas) {
       off += size;
     }
     let count = data ? data.length/stride : 0;
-    if (index) {
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
-      count = index.length;
-    }
     gl.bindVertexArray(null);
     return {
       stride,
@@ -148,7 +164,7 @@ window.WorldGL = function (canvas) {
       draw(mode = gl.TRIANGLES) {
         if (!count) return;
         gl.bindVertexArray(vao);
-        index ? gl.drawElements(mode, count, gl.UNSIGNED_INT, 0) : gl.drawArrays(mode, 0, count);
+        gl.drawArrays(mode, 0, count);
       },
       instanced(verts = 4, mode = gl.TRIANGLE_STRIP) {
         if (!count) return;
@@ -160,6 +176,8 @@ window.WorldGL = function (canvas) {
   const empty = gl.createVertexArray();
   const fullscreen = () => { gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   const fullVS = `out vec2 vUv; void main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vUv = p*0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
+
+  const farVS = fullVS.replace('0.0, 1.0); }', '1.0, 1.0); }');       // at the very back, so it is only worked out where nothing stands
 
   /* ---------- glyph atlas ---------- */
   // ids: 0-9 Devanagari digits, 10-25 hex, 26 rupee, 27-52 a-z, 53-78 A-Z, 79-90 marks, 91-94 notes, 95 blank
@@ -213,7 +231,7 @@ window.WorldGL = function (canvas) {
     });
     return texture(COLS*CELL, ROWS*CELL, { internal: gl.R8, format: gl.RED, data: out, mips: true });
   }
-  const glyphAtlas = atlas();
+  const glyphAtlas = lazy(atlas);
   const grit = (() => {                            // 256 x 256 fixed random values: smooth noise for the price of one lookup
     const data = new Uint8Array(65536);
     for (let i = 0; i < data.length; i++) { const x = Math.sin(i*12.9898 + (i >> 8)*78.233)*43758.5453; data[i] = 256*(x - Math.floor(x)); }
@@ -301,8 +319,8 @@ window.WorldGL = function (canvas) {
   const blur = program(fullVS, `uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;
     void main() { o = 0.25*(texture(uTex, vUv + uPx) + texture(uTex, vUv - uPx) + texture(uTex, vUv + vec2(uPx.x, -uPx.y)) + texture(uTex, vUv - vec2(uPx.x, -uPx.y))); }`);
   const compose = program(fullVS, `uniform sampler2D uTex, uGlow, uWide, uOld; uniform vec3 uRush;
-    uniform vec2 uRes; uniform float uTime, uDrain, uOldDrain, uMix, uBlack, uGlowAmt, uVig, uWipe, uExp; uniform int uCount;
-    uniform vec4 uRect[8]; uniform float uAmt[8], uSoft;
+    uniform vec2 uRes; uniform float uTime, uDrain, uOldDrain, uMix, uBlack, uGlowAmt, uVig, uWipe, uExp;
+    uniform sampler2D uShade; uniform float uSoft;
     in vec2 vUv; out vec4 o;
     // the stopped world: whatever is green turns to steel, and lamplight, skin and warnings keep their colour
     vec3 still(vec3 c, float k) { float l = dot(c, vec3(0.30, 0.62, 0.08)); return mix(c, l*vec3(0.88, 0.97, 1.08), k*smoothstep(0.01, 0.16, (c.g - c.r)/max(c.g, 0.004))); }
@@ -337,6 +355,20 @@ window.WorldGL = function (canvas) {
       c = still(c, uDrain);
       c = max(c*uExp, 0.0); { float top = max(c.r, max(c.g, c.b)); if (top > 0.6) c *= (0.6 + 0.4*(1.0 - exp((0.6 - top)/0.4)))/top; }      // the brightest roll off together, so amber stays amber
       c = pow(c, vec3(0.84));                       // a projector in a half-lit room swallows the darkest greys: lift them, keep black black
+      float dark = texture(uShade, vUv).r;
+      c *= 1.0 - (0.66 + 0.24*uSoft)*dark;                        // a tighter dark is also a lighter one, or its edge would show
+      vec2 v = (vUv - 0.5)*vec2(1.25, 1.0);
+      c *= 1.0 - uVig*smoothstep(0.32, 0.92, length(v));
+      c *= 1.0 - uBlack;
+      c *= 1.0 - 0.9*(1.0 - smoothstep(0.035, 0.095, vUv.y));      // the footer stays dark behind the slide number
+      float grain = hsh(gl_FragCoord.xy + mod(floor(uTime*24.0), 61.0)*7.0) - 0.5;
+      c += grain*(0.010 + c*0.07);
+      o = vec4(max(c, 0.0), 1.0);
+    }`.replace('void main()', 'float hsh(vec2 p) { vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }\n    void main()'));
+
+  const shade = program(fullVS, `uniform vec2 uRes; uniform int uCount; uniform vec4 uRect[8]; uniform float uAmt[8], uSoft; in vec2 vUv; out vec4 o;
+    float hsh(vec2 p) { vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
+    void main() {
       vec2 p = vec2(vUv.x, 1.0 - vUv.y)*uRes;
       // full black over the words, then a long bell-shaped fall with a wandering rim: nothing to read as an edge
       float dark = 0.0, spread = uRes.y*0.085*uSoft;
@@ -350,18 +382,14 @@ window.WorldGL = function (canvas) {
         d += wander*uRes.y*0.05*smoothstep(0.0, spread, d);
         dark = 1.0 - (1.0 - dark)*(1.0 - uAmt[i]*exp(-pow(max(d, 0.0)/spread, 2.0)));
       }
-      c *= 1.0 - (0.66 + 0.24*uSoft)*dark;                        // a tighter dark is also a lighter one, or its edge would show
-      vec2 v = (vUv - 0.5)*vec2(1.25, 1.0);
-      c *= 1.0 - uVig*smoothstep(0.32, 0.92, length(v));
-      c *= 1.0 - uBlack;
-      c *= 1.0 - 0.9*(1.0 - smoothstep(0.035, 0.095, vUv.y));      // the footer stays dark behind the slide number
-      float grain = hsh(gl_FragCoord.xy + mod(floor(uTime*24.0), 61.0)*7.0) - 0.5;
-      c += grain*(0.010 + c*0.07);
-      o = vec4(max(c, 0.0), 1.0);
-    }`.replace('void main()', 'float hsh(vec2 p) { vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }\n    void main()'));
-
+      o = vec4(dark);
+    }`);
+  const rect = new Float32Array(32), amt = new Float32Array(8);
+  let shadow = null, shadowOf = '';
+  const lite = { on: false };                                  // the light level: no reflections, no blur, fewer far things
   let glowA, glowB, wideA, wideB, gw = 0, gh = 0;
   function post(scene, { out = null, res, time, drain = 0, oldDrain = 0, mix = 1, black = 0, glow = 1, vig = 0.55, darks = [], soft = 1, old = null, wipe = false, rush = [0, 0, 0], exp = 1.4, width, height }) {
+    if (lite.on) rush = [0, 0, 0];
     const w = Math.max(2, scene.w >> 2), h = Math.max(2, scene.h >> 2);
     if (w !== gw || h !== gh) {
       for (const t of [glowA, glowB, wideA, wideB]) t && t.dispose();
@@ -373,18 +401,23 @@ window.WorldGL = function (canvas) {
     pass(bright, glowA, scene.tex[0], [1/scene.w, 1/scene.h]);
     pass(blur, glowB, glowA.tex[0], [1.5/w, 1.5/h]);
     pass(blur, glowA, glowB.tex[0], [2.5/w, 2.5/h]);
-    pass(blur, wideA, glowA.tex[0], [3/w, 3/h]);
-    pass(blur, wideB, wideA.tex[0], [7/w, 7/h]);
-    pass(blur, wideA, wideB.tex[0], [11/w, 11/h]);
+    if (!lite.on) {
+      pass(blur, wideA, glowA.tex[0], [3/w, 3/h]);
+      pass(blur, wideB, wideA.tex[0], [7/w, 7/h]);
+      pass(blur, wideA, wideB.tex[0], [11/w, 11/h]);
+    }
+    const list = darks.slice(0, 8), sw = Math.max(2, width >> 2), sh = Math.max(2, height >> 2);
+    list.forEach((d, i) => { rect.set([d.x*res, d.y*res, d.w*res, d.h*res], i*4); amt[i] = d.a ?? 1; });
+    let same = `${width} ${height} ${soft} ${list.length}`;
+    for (let i = 0; i < list.length; i++) same += ` ${rect[i*4].toFixed(1)} ${rect[i*4 + 1].toFixed(1)} ${rect[i*4 + 2].toFixed(1)} ${rect[i*4 + 3].toFixed(1)} ${amt[i].toFixed(3)}`;
+    if (!shadow || shadow.w !== sw || shadow.h !== sh) { shadow?.dispose(); shadow = target(sw, sh); shadowOf = ''; }
+    if (same !== shadowOf) { shadowOf = same; shadow.bind(); shade.use({ uRes: [width, height], uCount: list.length, uRect: rect, uAmt: amt, uSoft: soft }); fullscreen(); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, out ? out.fbo : null);
     gl.viewport(0, 0, width, height);
-    const rect = new Float32Array(32), amt = new Float32Array(8);
-    const list = darks.slice(0, 8);
-    list.forEach((d, i) => { rect.set([d.x*res, d.y*res, d.w*res, d.h*res], i*4); amt[i] = d.a ?? 1; });
-    compose.use({ uTex: scene.tex[0], uGlow: glowA.tex[0], uWide: wideA.tex[0], uOld: old || scene.tex[0], uRes: [width, height], uTime: time, uDrain: drain, uOldDrain: oldDrain, uMix: old ? mix : 1,
-      uBlack: black, uGlowAmt: glow, uVig: vig, uCount: list.length, uRect: rect, uAmt: amt, uSoft: soft, uRush: rush, uExp: exp, uWipe: wipe ? 1 : 0 });
+    compose.use({ uTex: scene.tex[0], uGlow: glowA.tex[0], uWide: (lite.on ? glowA : wideA).tex[0], uOld: old || scene.tex[0], uRes: [width, height], uTime: time, uDrain: drain, uOldDrain: oldDrain, uMix: old ? mix : 1,
+      uBlack: black, uGlowAmt: glow, uVig: vig, uShade: shadow.tex[0], uSoft: soft, uRush: rush, uExp: exp, uWipe: wipe ? 1 : 0 });
     fullscreen();
   }
 
-  return { gl, float, lamps, LAMPS, program, texture, target, mesh, fullscreen, fullVS, atlas: glyphAtlas, CHARS, HASH, GLSL, M, post };
+  return { gl, float, lamps, LAMPS, program, programs, lazy, texture, target, mesh, fullscreen, fullVS, farVS, get atlas() { return glyphAtlas(); }, CHARS, HASH, GLSL, M, post, lite, firsts: [bright, blur, compose, shade] };
 };
