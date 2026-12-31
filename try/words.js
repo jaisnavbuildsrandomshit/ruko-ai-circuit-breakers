@@ -45,7 +45,7 @@ globalThis.WORDS = {
   camWait: ['Your browser may ask to use the camera.', 'ब्राउज़र कैमरे की इजाज़त माँग सकता है।'],
   camLook: ['Hold the QR inside the frame.', 'QR को फ़्रेम के अंदर रखें।'],
   camStop: ['Stop the camera', 'कैमरा बंद करें'],
-  noScan: ['This browser cannot read QR codes. Paste the message or type the ID in the box above.', 'यह ब्राउज़र QR नहीं पढ़ सकता। ऊपर के बॉक्स में मैसेज पेस्ट करें या ID लिखें।'],
+  noScan: ['This browser cannot read QR codes, from the camera or from a photo. Paste the message or type the ID in the box above.', 'यह ब्राउज़र कैमरे या फ़ोटो, किसी से भी QR नहीं पढ़ सकता। ऊपर के बॉक्स में मैसेज पेस्ट करें या ID लिखें।'],
   noCamera: ['The camera did not start. Use a photo, or paste the message in the box above.', 'कैमरा चालू नहीं हुआ। फ़ोटो चुनें, या ऊपर के बॉक्स में मैसेज पेस्ट करें।'],
   noQr: ['No QR code was found in that picture. Try a closer, sharper one.', 'इस तस्वीर में QR नहीं मिला। पास से ली हुई साफ़ तस्वीर चुनें।'],
   camLong: ['No QR code was found, so the camera is off again. Use a photo, or paste the message.', 'QR नहीं मिला, इसलिए कैमरा बंद कर दिया। फ़ोटो चुनें, या मैसेज पेस्ट करें।'],

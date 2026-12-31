@@ -53,6 +53,7 @@ main > section { padding: 30px 16px 40px; max-width: 1120px; margin: 0 auto; }
 .work { margin-top: 48px; }
 body > footer { position: fixed; inset: auto 0 0; z-index: 6; padding: 7px 16px calc(7px + env(safe-area-inset-bottom)); background: var(--raise); border-top: 1px solid var(--edge); }
 footer { color: var(--ash); font-size: 13px; line-height: 1.4; text-align: center; text-wrap: balance; }
+@media (max-height: 640px) { body > footer { position: static; } } /* a short phone: the note must not cover the Yes and No buttons */
 
 .end { text-align: center; padding: 0 16px 28px; }
 

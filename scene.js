@@ -10,7 +10,7 @@ window.createWorld = function (canvas) {
   const RUKO = index('ruko.1'), FREEZE = cueAt(RUKO, 'freeze'), WAKE = window.WORLD_WAKE;
 
   let scene = null, held = null, w = 0, h = 0;
-  let at = 0, t = 0, clock = 0, entered = 0, live = 0, auto = 1, ceiling = 1, fixedScale = false, slow = 0, fast = 0;
+  let at = 0, t = 0, clock = 0, entered = 0, live = 0, auto = 1, top = 9, ceiling = 1, fixedScale = false, slow = 0, fast = 0;
   // the rain-wipe between beats: `held` keeps the last picture actually drawn, so any beat can follow any other
   let wipe = 0, wiped = 0, wipeKind = 0, fresh = false, kept = false, drain = 0, heldDrain = 0, seen = { names: new Map(), vp: null, css: [1, 1] };
 
@@ -84,10 +84,11 @@ window.createWorld = function (canvas) {
       if (canvas.width !== fullW || canvas.height !== fullH) { canvas.width = fullW; canvas.height = fullH; }
       const row = table[at], end = row.settle;
       if (frozenAt == null && !fixedScale) {
-        // drop resolution when frames stay slow (the slower, the sooner); come back slowly
+        // drop resolution when frames stay slow (the slower, the sooner); climb back slowly, but never to a level that
+        // was already too slow: each change rebuilds the buffers, and going up and down was itself a stutter
         if (dt > 0.0195) { slow += Math.min(5, dt/0.02); fast = 0; } else if (dt > 0) { fast++; slow = Math.max(0, slow - 1); }
-        if (slow > 45) { auto = Math.max(0.55, auto - 0.12); slow = 0; }
-        if (fast > 240) { auto = Math.min(1, auto + 0.10); fast = 0; }
+        if (slow > 45) { top = auto - 0.01; auto = Math.max(0.55, auto - 0.12); slow = 0; }
+        if (fast > 240) { if (auto + 0.10 < Math.min(top, 1.005)) auto = Math.min(1, auto + 0.10); fast = 0; }
       }
       targets(Math.round(fullW*auto*ceiling), Math.round(fullH*auto*ceiling));
       if (frozenAt != null) t = frozenAt; else if (!pause) t += dt*rate;

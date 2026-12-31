@@ -387,7 +387,7 @@ window.WorldSets = function (W) {
       for (let i = 0; i < leaves; i++) { const c = Math.floor(rnd(i*3 + seed)*26), ca = rnd(c + seed*7)*6.283, cr = Math.sqrt(rnd(c + seed*9)), cx = x + Math.cos(ca)*cr*330, cy = 395 + Math.sin(ca)*cr*250, b = rnd(i*5 + seed)*6.283, r = Math.pow(rnd(i*7 + seed), 0.6)*118;
         g.save(); g.translate(cx + Math.cos(b)*r, cy + Math.sin(b)*r*0.8); g.rotate(rnd(i*11)*6.283); g.beginPath(); g.ellipse(0, 0, long, wide*0.55, 0, 0, 7); g.fill(); g.restore(); }
     });
-    return W.texture(4096, 1024, { data: new Uint8Array(g.getImageData(0, 0, 4096, 1024).data.buffer), mips: true });
+    return W.texture(4096, 1024, { data: c, mips: true });
   })();
   const cardProg = W.program(`
     uniform mat4 uVP; uniform vec3 uRight; in vec3 aP; in vec3 aS; out vec2 vQ; out vec3 vW; flat out float vI;
@@ -458,7 +458,7 @@ window.WorldSets = function (W) {
       g.font = '400 84px "Tiro Devanagari Hindi", "Nirmala UI", serif'; const k = Math.min(1.35, (N - 60)/g.measureText(text).width); g.translate(N/2, N/8 + 6); g.scale(k, Math.min(k, 1)); g.lineWidth = 3; g.strokeStyle = '#fff'; g.fillText(text, 0, 0); g.strokeText(text, 0, 0);
       g.restore();
     });
-    const t = W.texture(N*4, N*3, { data: new Uint8Array(g.getImageData(0, 0, N*4, N*3).data.buffer), mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    const t = W.texture(N*4, N*3, { data: c, mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
     if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
   })();
@@ -630,7 +630,7 @@ window.WorldSets = function (W) {
     shape('#c0392b', () => { g.ellipse(-2, 233, 7, 5, 0, 0, 7); }); shape('#2c1d17', () => { g.moveTo(-8, 236); g.lineTo(-3, 258); g.lineTo(4, 236); });
     g.save(); g.translate(62, 146); g.rotate(0.10); g.fillStyle = '#20242a'; g.fillRect(-15, -30, 30, 60); g.restore();
     g.restore();
-    return W.texture(w*POSES, h, { data: new Uint8Array(g.getImageData(0, 0, w*POSES, h).data.buffer), mips: true });
+    return W.texture(w*POSES, h, { data: c, mips: true });
   }
   const figures = figureAtlas();
   const figureProg = W.program(`
@@ -762,7 +762,7 @@ window.WorldSets = function (W) {
       put(say.stop.pay, w/2, 1426, 48, { weight: 600, colour: '#140a02', align: 'center' });
       mark('#1d1004');
     }
-    const t = W.texture(w, h, { data: new Uint8Array(g.getImageData(0, 0, w, h).data.buffer), mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    const t = W.texture(w, h, { data: c, mips: true }), sharp = gl.getExtension('EXT_texture_filter_anisotropic');
     if (sharp) gl.texParameteri(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
   }
@@ -771,7 +771,7 @@ window.WorldSets = function (W) {
   /* ---------- posters: a painted panel of any size standing in the scene, lit by itself and by the lamps ---------- */
   const PAINTED = (() => {
     const say = window.WORLD_WORDS.gap, SANS = '"Public Sans", "Segoe UI", sans-serif', SERIF = 'Gloock, Georgia, serif', made = {};
-    const paint = (name, w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); made[name] = W.texture(w, h, { data: new Uint8Array(g.getImageData(0, 0, w, h).data.buffer), mips: true }); };
+    const paint = (name, w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); made[name] = W.texture(w, h, { data: c, mips: true }); };
     const put = (g, text, x, y, size, colour, { font = SANS, weight = 600, align = 'left', wide = 1e9 } = {}) => { g.font = `${weight} ${size}px ${font}`; const m = g.measureText(text).width; if (m > wide) g.font = `${weight} ${size*wide/m}px ${font}`; g.fillStyle = colour; g.textAlign = align; g.fillText(text, x, y); };
     const fill = (g, colour, x, y, w, h, r = 0) => { g.fillStyle = colour; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
     const someone = (g, x, y, s, colour) => { g.fillStyle = colour; g.beginPath(); g.ellipse(x, y - s*0.42, s*0.27, s*0.34, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(x, y + s*0.52, s*0.62, s*0.48, 0, Math.PI, 0); g.fill(); };

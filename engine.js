@@ -675,15 +675,14 @@
     const gl = canvas.getContext('webgl2');
     canvas.style.visibility = 'hidden';
     const all = new Set(DECK.flatMap(s => s.beats.map(b => b.world)));
-    let done = 0;
+    let done = 0, since = performance.now();
     for (const id of all) {
-      await new Promise(requestAnimationFrame);
       W.goto(id, { instant: true });
-      for (const part of [0.15, 0.55, 1]) {
-        W.frame({ time: WORLD0, dt: 0, w: 320, h: 180, dpr: 1, darks: [], reduced: false, frozenAt: W.settled(id)*part });
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // wait for the GPU here, not during the talk
-      }
+      for (const part of [0.15, 0.55, 1]) W.frame({ time: WORLD0, dt: 0, w: 320, h: 180, dpr: 1, darks: [], reduced: false, frozenAt: W.settled(id)*part });
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // wait for the GPU here, not during the talk
       loaded(++done/all.size);
+      // let the loading line move now and then, without waiting a whole frame for every picture
+      if (performance.now() - since > 150) { await new Promise(requestAnimationFrame); since = performance.now(); }
     }
     canvas.style.visibility = '';
   }
