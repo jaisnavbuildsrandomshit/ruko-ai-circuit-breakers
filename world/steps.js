@@ -585,53 +585,107 @@ window.WorldSteps = function (W, Sets) {
     S.post.vig = 0.3; S.post.soft = 0.6;
   }
 
-  /* ---------- gap.3 to gap.6: four things that should stand on this road ---------- */
-  const STAND = i => -13.5 + i*9;
-  const broken = () => once('broken', (d, drums) => {
-    const x = STAND(0);                                        // 1: the sign that should be lit, and is silent. The largest thing on this road
-    for (let k = 0; k < 6; k++) box(drums, [x, 0.55 + k*0.40, 0], [0.17, 0.20, 0.17], 5, { seed: 700 + k, e: [...(k % 2 ? [0.22, 0.22, 0.23] : [2.2, 2.15, 2.0]), 1] });      // striped, as they all are
-    box(d, [x, 0.22, 0], [0.70, 0.22, 0.70], 0, { seed: 701 }); box(d, [x, 5.05, -0.02], [1.30, 2.62, 0.06], 2, { seed: 702 }); box(d, [x, 5.05, 0.28], [0.92, 2.35, 0.30], 5, { seed: 703, e: [0.42, 0.44, 0.45, 1] });
-    for (const a of [-1.30, 1.30]) box(d, [x + a, 5.05, 0.0], [0.05, 2.62, 0.10], 5, { seed: 704, e: [1.1, 1.08, 1.0, 1] }); for (const a of [-2.62, 2.62]) box(d, [x, 5.05 + a, 0.0], [1.35, 0.05, 0.10], 5, { seed: 705, e: [1.1, 1.08, 1.0, 1] });
-    for (const k of [-1, 0, 1]) {
-      const y = 5.05 + k*1.52; box(drums, [x, y, 0.62], [0.66, 0.06, 0.66], 2, { seed: 706 + k, pitch: Math.PI/2 }); box(drums, [x, y, 0.69], [0.55, 0.05, 0.55], 5, { seed: 707 + k, pitch: Math.PI/2, e: k < 0 ? [0.05, 0.24, 0.15, 1] : k > 0 ? [0.20, 0.05, 0.04, 1] : [0.22, 0.15, 0.05, 1] });
-      for (let q = 0; q < 16; q++) { const a = -0.18 + (q + 0.5)*0.2188, deep = 0.30 + 0.26*Math.sin(Math.max(0, Math.min(Math.PI, a))); box(d, [x + Math.cos(a)*0.69, y + Math.sin(a)*0.69, 0.66 + deep], [deep, 0.022, 0.082], 5, { seed: 708, yaw: Math.PI/2, pitch: Math.atan2(-Math.cos(a), -Math.sin(a)), e: [0.50, 0.52, 0.53, 1] }); }      // a curved hood over each unlit glass
-      if (k < 0) for (const [ax, ay, bx, by] of [[-0.05, 0.06, 0.42, 0.30], [-0.05, 0.06, -0.38, 0.33], [-0.05, 0.06, -0.12, -0.50], [-0.05, 0.06, 0.33, -0.36], [-0.05, 0.06, -0.50, -0.14], [0.18, 0.18, 0.16, -0.13], [-0.21, 0.20, -0.30, -0.02], [-0.09, -0.22, 0.13, -0.13]]) bar(d, [x + ax, y + ay, 0.755], [x + bx, y + by, 0.755], 0.009, 5, { e: [3.6, 4.2, 4.0, 1] });       // the green one is cracked
+  /* ---------- gap.3 to gap.6: four holes in one street, each as big as a house ---------- */
+  const STAND = i => -39 + i*26, ROAD_WIRE = 12.4;
+  const HOLE = { x: 5.4, w: 1.75, h: 6.3 };                     // the clean cut in the gate of gap 2, right of its middle
+  /** the far side of the street: old blocks shoulder to shoulder, all their shops shut */
+  const bazaar = () => once('bazaar', (d, drums) => {
+    for (let x = -96, i = 0; x < 96; i++) {
+      const id = 6400 + i, w = 5 + 3.4*hash(id), floors = 3 + Math.floor(4*hash(id + 1)), h = floors*FLOOR/2, tint = pick(PLASTER, id + 2), c = x + w, z = -17, F = z + 5;
+      box(d, [c, SHOP + h, z], [w, h, 5], 1.25, { seed: id, cell: [2.2, FLOOR], e: [...tint, 1.05] }); box(d, [c, SHOP/2, z - 0.4], [w, SHOP/2, 5], 5, { seed: id + 0.2, e: [...tint, 0.8] });
+      const bays = Math.round(2*w/3.6), bw = w/bays;
+      for (let b = 0; b < bays; b++) { const bx = x + (2*b + 1)*bw; box(d, [bx, 1.45, F + 0.02], [bw - 0.25, 1.45, 0.06], 6, { seed: id + b, e: [...lerp3([0.9, 0.95, 1.0], mul(pick(PAINT, id + b), 2.4), 0.5), 1] }); if (hash(id + b*7) > 0.4) board(d, [bx, SHOP - 0.40, F + 0.12], [bw - 0.35, 0.40], (i*4 + b) % 15, id + b, { on: hash(id + b*3) > 0.7 ? 0.5 : 0.14 }); }
+      box(d, [c, SHOP + 0.05, F + 0.7], [w - 0.1, 0.05, 0.8], 6, { seed: id, e: [0.8, 0.85, 0.9, 1] });
+      for (let k = 1; k < floors; k++) { const y = SHOP + k*FLOOR; box(d, [c, y, F + 0.6], [w - 0.15, 0.09, 0.62], 0, { seed: id + k }); box(d, [c, y + 0.5, F + 1.18], [w - 0.15, 0.44, 0.05], 5, { seed: id + k, e: [...tint, 0.95] }); if (hash(id + k*5) > 0.45) washing(d, [x + 0.6, y + 2.1, F + 1.28], [x + w*1.5, y + 2.1, F + 1.28], id + k, false); if (hash(id + k*3) > 0.5) box(d, [x + 2*w - 1, y + 2.3, F + 0.3], [0.42, 0.27, 0.28], 5, { seed: id, e: [1.5, 1.5, 1.45, 1] }); }
+      roof(d, drums, c, SHOP + 2*h, z, w, 5, id); x += 2*w + 0.1;
     }
-    slack(d, [x + 0.9, 7.5, 0.1], [x + 3.4, 7.95, -2.4], 1.3, 0.030, 8); slack(d, [x - 0.5, 2.75, 0.3], [x - 0.75, 0.75, 0.45], -0.10, 0.022, 4);          // the feed that no longer feeds it
-    const f = STAND(1);                                        // 2: shelves for reports, with no reports, and a clock that cannot say when
-    for (const a of [-1, 0, 1]) box(d, [f + a*2.7, 2.5, -0.6], [0.08, 2.5, 0.9], 2, { seed: 710 + a });
-    for (let r = 0; r < 6; r++) box(d, [f, 0.12 + r*0.95, -0.6], [2.75, 0.05, 0.9], 2, { seed: 714 + r });
-    box(d, [f, 2.5, -1.6], [2.8, 2.6, 0.06], 0, { seed: 721 }); box(d, [f, 5.3, -0.3], [0.07, 0.22, 0.07], 2, { seed: 722 });
-    const g = STAND(2);                                        // 3: a fence that stops in the air
-    for (let k = 0; k < 7; k++) { const over = k > 3, px = g - 3.6 + k*0.95; box(d, [px, over ? 3.3 : 2.3, 0], [0.06, over ? 1.3 : 2.3, 0.06], 2, { seed: 730 + k }); }
-    for (const y of [2.15, 3.3, 4.45]) box(d, [g - 0.95, y, 0], [y > 4 ? 2.95 : y > 3 ? 2.7 : 2.4, 0.035, 0.035], 2, { seed: 740 + y });
-    for (let k = 0; k < 34; k++) { const px = g - 3.6 + k*0.165; if (px < g + 1.9 - 0.9*hash(k)*(k > 26 ? 1 : 0)) box(d, [px, 3.3, 0], [0.011, 1.15, 0.011], 2, { seed: 750 + k }); }
-    const h = STAND(3);                                        // 4: help, lit, facing where nobody walks
-    box(d, [h, 1.9, 0], [0.62, 1.9, 0.42], 2, { seed: 790 }); box(d, [h, 4.05, -0.15], [0.85, 0.12, 0.75], 2, { seed: 791 }); box(d, [h, 0.12, 0], [0.95, 0.12, 0.7], 0, { seed: 792 });
-    box(d, [h, 6.0, -7.4], [4.2, 6.0, 0.4], 0, { seed: 793 });
-    for (let k = -9; k < 10; k++) { box(d, [k*13, 11 + 9*hash(k + 800), -44 - 8*hash(k + 820)], [5.6, 11 + 9*hash(k + 800), 6], 1, { seed: k + 840 }); }
-    for (let k = -7; k < 8; k++) { box(d, [k*9, 4.1, -3.4], [0.12, 4.1, 0.16], 2, { seed: 870 + k }); box(d, [k*9, 8.0, -3.0], [0.07, 0.07, 0.6], 2, { seed: 880 + k }); }
+    for (let k = -8; k < 9; k++) { const id = 6500 + k, h = 24 + 26*hash(id); box(d, [k*15, h, -56 - 12*hash(id + 1)], [6.6, h, 7], 1, { seed: id, e: [...pick(PLASTER, id), 0.9] }); roof(d, drums, k*15, 2*h, -56 - 12*hash(id + 1), 5, 5, id, false); }
+    box(d, [0, 0.09, -10.6], [100, 0.09, 1.6], 0, { seed: 6600 }); box(d, [0, 0.12, -8.9], [100, 0.12, 0.12], 5, { seed: 6601, e: [1.4, 1.35, 1.2, 1] });
+    for (let k = -4; k < 4; k++) {                              // the poles, and what hangs between them
+      const x = k*26, z = -4.2; bar(d, [x, 0, z], [x + 0.3, 14.2, z], 0.19, 5, { seed: k, e: [1.25, 1.22, 1.15, 1] }); bar(d, [x + 0.28, 13.1, z - 0.9], [x + 0.28, 13.1, z + 1.5], 0.07); bar(d, [x + 0.28, 11.9, z - 0.7], [x + 0.28, 11.9, z + 1.0], 0.06); box(drums, [x + 0.28, ROAD_WIRE + 0.40, z + 1.2], [0.07, 0.30, 0.07], 5, { seed: k, e: [1.2, 0.7, 0.5, 1] });
+      for (let i = 0; i < 6; i++) slack(d, [x + 0.28, i < 3 ? 13.2 : 12.0, z - 0.8 + (i % 3)*0.6], [x + 26.28, i < 3 ? 13.2 : 12.0, z - 0.8 + (i*2 % 3)*0.6], 0.8 + 1.6*hash(k*7 + i), 0.035, 9);
+      for (let i = 0; i < 3; i++) box(drums, [x + 0.1, 9.6 + i*0.26, z + 0.25], [0.42, 0.04, 0.42], 5, { seed: i, pitch: 1.3, yaw: 0.6*i, e: [0.14, 0.14, 0.15, 1] });
+    }
+    auto(d, drums, -22, -6.4, 1.62, 6700); auto(d, drums, 15.5, -6.6, -1.5, 6701); stall(d, drums, 27, -7.4, 6702);
   });
+  const TRI = (x, y, r) => [0, 1, 2].map(i => { const a = Math.PI/2 + i*2.0944; return [x + Math.cos(a)*r, y + Math.sin(a)*r]; });
+  /** what stands in the four places */
+  const holes = () => once('holes', (d, drums) => {
+    { const x = STAND(0), y = 7.7;                             // 1: a payment as big as a house, and beside it the empty bracket of a sign
+      for (const a of [-9.1, -3.2, 3.4, 10.0]) { box(d, [x + a, 1.8, -0.9], [0.22, 1.8, 0.22], 2, { seed: 6800 + a }); box(d, [x + a, 0.25, -0.9], [0.6, 0.25, 0.6], 0, { seed: 6801 + a }); bar(d, [x + a, 3.6, -1.0], [x + a, 0.2, -4.2], 0.12); }
+      for (let i = 0; i < 6; i++) { const a = -9.1 + i*3.18; bar(d, [x + a, 0.6, -0.9], [x + a + 3.18, 3.1, -0.9], 0.06); bar(d, [x + a, 3.1, -0.9], [x + a + 3.18, 0.6, -0.9], 0.06); }
+      box(d, [x - 3.1, y, -0.45], [6.5, 4.75, 0.32], 2, { seed: 6810 }); for (const s of [-1, 1]) { box(d, [x - 3.1, y + s*4.72, -0.05], [6.55, 0.16, 0.22], 5, { seed: 6811, e: [1.0, 1.05, 1.05, 1] }); box(d, [x - 3.1 + s*6.42, y, -0.05], [0.16, 4.72, 0.22], 5, { seed: 6812, e: [1.0, 1.05, 1.05, 1] }); }
+      box(d, [x - 3.1, 2.55, 0.5], [6.6, 0.06, 0.55], 2, { seed: 6813 }); for (let i = 0; i < 9; i++) box(d, [x - 9.4 + i*1.58, 2.85, 1.0], [0.025, 0.26, 0.025], 2, { seed: 6814 }); box(d, [x - 3.1, 3.1, 1.0], [6.6, 0.03, 0.03], 2, { seed: 6815 });      // the walkway under it
+      const bx = x + 7.5; for (const s of [-1, 1]) { box(d, [bx, y + s*3.45, -0.4], [3.45, 0.17, 0.2], 5, { seed: 6820, e: [1.3, 1.35, 1.3, 1] }); box(d, [bx + s*3.45, y, -0.4], [0.17, 3.45, 0.2], 5, { seed: 6821, e: [1.3, 1.35, 1.3, 1] }); }
+      for (const [a, b] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { bar(d, [bx + a*3.3, y + b*3.3, -0.4], [bx + a*2.3, y + b*2.3, -0.4], 0.07); box(drums, [bx + a*2.25, y + b*2.25, -0.3], [0.20, 0.10, 0.20], 2, { seed: 6822, pitch: Math.PI/2 }); }      // the bolts that held it
+      const cut = (a, b, c, e, drop) => { for (let q = 0; q < 7; q++) { const f = u => [bx + lerp(a, c, u) - 4*drop*u*(1 - u), y + lerp(b, e, u), 0.05]; bar(d, f(q/7), f((q + 1)/7), 0.085, 5, { e: [0.75, 0.85, 0.82, 1] }); } }; cut(-2.0, 3.4, -0.9, 0.9, 0.5); cut(0.4, 3.4, 1.0, 1.7, 0.35); cut(1.9, 3.4, 2.4, -0.4, 0.3);      // its cables, cut
+    }
+    { const x = STAND(1), { x: hx, w, h } = HOLE, L = x - 10.6, R = x + 10.6, T = 9.7;      // 2: a gate of plate steel; someone has cut a clean opening in it
+      const slab = (a, b, y0, y1, n) => { box(d, [(a + b)/2, (y0 + y1)/2, -0.6], [(b - a)/2, (y1 - y0)/2, 0.5], 2, { seed: 6830 + n }); for (let q = a + 0.9; q < b - 0.3; q += 1.55) box(d, [q, (y0 + y1)/2, 0.02], [0.13, (y1 - y0)/2, 0.16], 2, { seed: 6831 + q }); };
+      slab(L, x + hx - w, 0, T, 0); slab(x + hx + w, R, 0, T, 1); slab(x + hx - w, x + hx + w, h, T, 2);
+      for (const y of [0.8, 3.4, 6.0, 8.7]) { box(d, [(L + x + hx - w)/2, y, 0.10], [(x + hx - w - L)/2, 0.17, 0.20], 5, { seed: 6840 + y, e: [0.75, 0.8, 0.8, 1] }); box(d, [(R + x + hx + w)/2, y, 0.10], [(R - x - hx - w)/2, 0.17, 0.20], 5, { seed: 6841 + y, e: [0.75, 0.8, 0.8, 1] }); }
+      for (const a of [L - 0.9, R + 0.9]) { box(d, [a, 6.1, -0.7], [1.0, 6.1, 1.2], 0, { seed: 6850 + a }); box(d, [a, 0.4, -0.7], [1.25, 0.4, 1.5], 0, { seed: 6851 + a }); }
+      box(d, [x, 10.95, -0.7], [11.6, 1.35, 0.9], 0, { seed: 6852 });
+      [-7.9, -4.6, -1.3].forEach((a, i) => {                    // the trading machines it did stop
+        const m = x + a, z = 4.2; box(d, [m, 1.55, z], [1.25, 1.55, 0.7], 2, { seed: 6860 + i }); box(d, [m, 3.95, z - 0.1], [1.35, 1.05, 0.32], 2, { seed: 6863 + i }); box(d, [m, 1.75, z + 0.85], [1.15, 0.07, 0.32], 2, { seed: 6866 + i, pitch: 0.35 }); box(d, [m, 0.12, z], [1.45, 0.12, 0.95], 0, { seed: 6869 + i });
+        bar(d, [m - 1.3, 5.0, z + 0.32], [m + 1.3, 2.9, z + 0.32], 0.07, 5, { e: [1.9, 0.35, 0.25, 1] }); });
+    }
+    { const x = STAND(2) - 2.6;                                // 3: the wall of known suspects
+      box(d, [x, 6.9, -0.5], [9.4, 5.9, 0.3], 5, { seed: 6880, e: [0.9, 0.7, 0.55, 1] }); for (const s of [-1, 1]) { box(d, [x + s*9.5, 6.4, -0.4], [0.35, 6.4, 0.5], 2, { seed: 6881 }); bar(d, [x + s*9.5, 10, -0.8], [x + s*9.5, 0.1, -5], 0.13); } box(d, [x, 12.9, -0.4], [9.9, 0.2, 0.55], 2, { seed: 6882 }); box(d, [x, 0.9, -0.4], [9.9, 0.2, 0.55], 2, { seed: 6883 });
+      const p = x - 11.6; box(d, [p, 5.2, 8.4], [0.16, 5.2, 0.16], 2, { seed: 6884 }); box(d, [p, 0.3, 8.4], [0.8, 0.3, 0.8], 0, { seed: 6885 }); box(drums, [p + 0.35, 10.8, 8.0], [0.75, 0.85, 0.75], 2, { seed: 6886, pitch: -1.15, yaw: 0.72 });      // the searchlight
+    }
+    { const x = STAND(3);                                      // 4: the adviser's own house, shut
+      box(d, [x, 7.0, -1.2], [9.6, 7.0, 0.8], 5, { seed: 6890, e: [0.75, 0.82, 0.80, 1] }); box(d, [x, 13.4, -0.2], [9.9, 0.18, 1.1], 0, { seed: 6891 }); for (const s of [-1, 1]) box(d, [x + s*8.9, 6.6, -0.2], [0.7, 6.6, 0.5], 0, { seed: 6892 + s });
+      box(d, [x, 10.4, 0.35], [8.2, 0.42, 0.42], 2, { seed: 6893 }); for (const s of [-1, 1]) box(d, [x + s*7.9, 5.9, 0.15], [0.14, 4.6, 0.2], 2, { seed: 6894 });     // the box the shutter rolls out of, and its rails
+      box(d, [x, 0.35, 0.4], [9.4, 0.35, 1.3], 0, { seed: 6896 });
+    }
+  });
+  /** the gap itself, once the street stands: posters, lights, and everybody who does not notice. seen(i): how far we have been shown place i */
   function breaks(S, t, n) {
-    const view = [[STAND(0) - 1.5, 18.5], [STAND(0) + 1, 17.0], [STAND(1) + 0.6, 18.0], [STAND(2) + 0.4, 18.0], [0, 22.8]], from = view[n], to = view[n + 1], m = ease(t/2.0), back = n === 3 ? ease((t - 1.9)/2.2) : 0;
-    const spot3 = [STAND(3) - 1.5, 18.0], a = n === 3 ? [lerp(lerp(from[0], spot3[0], m), 0, back), lerp(lerp(from[1], spot3[1], m), to[1], back)] : [lerp(from[0], to[0], m), lerp(from[1], to[1], m)];
-    S.camera([a[0], 2.7, a[1]], [a[0], 3.7, 0], 43, { shy: -0.10 });
-    const shown = i => i < n ? 1 : i === n ? ramp(t, 0.9, 1.7) : 0, o = { haze: [0.075, 0.122, 0.102], fog: 0.0075, thin: 0.030, spread: 2, floor: 0.6, sun: [0, 0, -1], amb: [0.10, 0.125, 0.12], keyC: [0, 0, 0], screen: mul(GLOW, 0.34*reel(S.T)), occ: 0.38, vary: 0.7, time: t };
-    // the light comes to each as we do; what we have passed stays, dimmer
-    const cold = [0.70, 0.95, 0.86], here = STAND(n), wide = back;
-    S.lamp([lerp(here + 2.2, -9.5, wide), 8.2, 4.6], lerp(5.2, 9.5, wide), cold, Math.max(7.0*shown(n)*(1 - wide), 3.2*wide));
-    if (n && n < 3) S.lamp([STAND(n - 1) + 1.5, 8.2, 4.6], 5.0, cold, 3.0);
-    else if (n === 3) S.lamp([lerp(STAND(2) + 1.5, 6.5, wide), 8.2, 4.6], lerp(5, 9.5, wide), cold, lerp(3.0, 3.2, wide));
-    if (n === 3 || n === 2) S.lamp([STAND(3), 3.3, -2.2], 3.4, WARM, 1.8*(n === 3 ? 1 : 0.7));
-    const d = [], L = [], G = [], hx = STAND(3), fx = STAND(1), face = shown(1);
-    if (n >= 2) light(d, [hx, 3.62, -0.46], [0.5, 0.14, 0.05], [1.0, 0.72, 0.42], 1);
-    if (n >= 2) G.push(hx, 3.5, -0.9, ...WARM, 0.12, 1.3);
-    for (let k = 0; k < 48; k++) { const a0 = k/48*6.2832, a1 = (k + 1)/48*6.2832, r = 1.02; L.push(fx + Math.cos(a0)*r, 6.55 + Math.sin(a0)*r, 0.02, fx + Math.cos(a1)*r, 6.55 + Math.sin(a1)*r, 0.02, ...cold, 0.55*face, 3); }
-    for (let k = 0; k < 12; k++) { const q = k/12*6.2832, r = k % 3 ? 0.85 : 0.74; L.push(fx + Math.cos(q)*r, 6.55 + Math.sin(q)*r, 0.02, fx + Math.cos(q)*0.93, 6.55 + Math.sin(q)*0.93, 0.02, ...cold, 0.7*face, 3); }
-    place(S, o, cam => { Sets.boxes(cam, broken(), o); Sets.boxes(cam, d, o); }, { wire: [crossing(7.95, -2.45, 90, 9, { drop: 0.08 }), { along: [1, 0, 0], at: -30 + (t*13 + n*17) % 70, k: 1.8, tail: 0.14 }], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); }, wet: 0.05, road: [4.5, 4.5, 0, 0] });
-    for (let i = 0; i <= n; i++) S.name('hole' + (i + 1), [STAND(i), 0.2, 1.2]);
-    S.name('hole', [here, 3, 0]);
-    S.post.vig = 0.55;
+    const NEAR = 34, WIDE = 71, at = i => i < 0 ? STAND(0) - 9 : STAND(i), m = ease(t/2.0), back = n === 3 ? ease((t - 2.7)/2.2) : 0, D = lerp(NEAR + 1.5*(1 - ease(t/5)), WIDE, back), cx = lerp(lerp(at(n - 1), at(n), m), 0, back);
+    const foot = lerp(0.755, 0.735, back), f = 540/Math.tan(21.5*Math.PI/180), ey = lerp(2.3, 6.5, back);
+    S.camera([cx, ey, D], [cx, ey, 0], 43, { shy: 1 - foot*2 + ey*f/D/540, drift: 0 });
+    const on = i => i < n ? 1 : i === n ? ramp(t, 0.8, 1.7) : 0, cold = [0.72, 0.96, 0.87], level = reel(S.T), live = lerp(1, 0.9, back);
+    const o = { haze: [0.095, 0.150, 0.127], fog: lerp(0.0062, 0.0034, back), thin: 0.022, spread: 2, floor: 0.6, sun: [0, 0, -1], amb: mul([0.15, 0.19, 0.18], 1 + 0.5*back), keyC: mul([0.22, 0.29, 0.27], 0.7 + 0.5*back), key: [-0.55, 0.55, 0.62], screen: mul(GLOW, 0.55*level), occ: 0.5, vary: 0.7, play: 0, time: t };
+    const d = [], G = [], L = [], P = [], X = [0, 1, 2, 3].map(STAND), beam = 0.32*Math.sin(t*0.9 + 0.4);
+    const show = (i, draw) => { if (Math.abs(X[i] - cx) < D*0.72 + 14) draw(X[i], on(i)); };
+    const posters = [];                                        // [name, place, half size, options]
+    show(0, (x, k) => {
+      posters.push(['pay', [x - 3.1, 7.7, -0.05], [6.25, 4.55], { on: 0.10 + 0.95*k*live, paper: 0.4 }]);
+      const T = TRI(x + 7.5, 7.2, 2.15), breath = 0.55 + 0.45*Math.sin(t*1.9);
+      for (let e = 0; e < 3; e++) for (let q = 0; q < 7; q++) { const a = T[e], b = T[(e + 1) % 3], u = q/7 + 0.03, v = u + 0.085; L.push(lerp(a[0], b[0], u), lerp(a[1], b[1], u), -0.1, lerp(a[0], b[0], v), lerp(a[1], b[1], v), -0.1, ...BONE, k*(0.45 + 0.55*breath), lerp(5, 3, back)); }
+      const spark = Math.max(0, Math.sin(t*2.3))**24*k; G.push(x + 6.6, 8.6, 0.15, ...WARM, 0.9*spark, 0.14, x + 6.6, 8.6, 0.15, ...WARM, 0.25*spark, 1.2); for (const [a, b] of [[6.6, 8.6], [8.5, 9.4], [9.9, 7.3]]) G.push(x + a, b, 0.2, 1.0, 0.55, 0.25, 0.7*k, 0.11);      // bare copper, where the sign was cut away
+      for (let i = 0; i < 7; i++) { const dir = i % 2 ? 1 : -1, w = ((hash(i + 60)*30 + dir*t*1.15 + 60) % 30) - 15; P.push(x + w, 0, 3.4 + i*0.7, 1.68 + 0.14*hash(i + 61), (Math.floor(t*2.2 + i*0.6) % 2)*2, 0, dir); }
+    });
+    show(1, (x, k) => {
+      posters.push(['rule', [x, 10.95, 0.24], [9.9, 1.2], { on: 0.10 + 0.75*k, paper: 1.2 }]);
+      [-7.9, -4.6, -1.3].forEach((a, i) => { const stopped = ramp(t, n === 1 ? 0.5 + i*0.25 : -1, n === 1 ? 0.7 + i*0.25 : 0); posters.push(['chart', [x + a, 3.95, 4.44], [1.2, 0.92], { on: 0.40 + 0.35*(1 - stopped), paper: 0.3 }]); if (stopped > 0) posters.push(['halted', [x + a, 3.55, 4.62], [1.45, 0.42], { on: 0.85*stopped, paper: 0.5 }]); });
+      const glide = n === 1 ? ease((t - 1.3)/2.4) : 1, z = lerp(-7, 5.2, glide), hx = x + HOLE.x, show_ = n > 1 || t > 0.9;
+      for (const s of [-1, 1]) light(d, [hx + s*(HOLE.w + 0.03), HOLE.h/2, -0.06], [0.035, HOLE.h/2, 0.03], GLOW, 0.9*k); light(d, [hx, HOLE.h + 0.03, -0.06], [HOLE.w + 0.05, 0.035, 0.03], GLOW, 0.9*k);     // the cut edge, bright where it is fresh
+      if (show_) { box(d, [hx, 3.35, z - 0.14], [1.47, 2.97, 0.10], 2, { seed: 6900 }); posters.push(['chat', [hx, 3.35, z], [1.40, 2.90], { on: 1.15, paper: 0 }]); G.push(hx, 0.12, z + 0.8, ...GLOW, 0.24, -3.4, hx, 3.3, z - 0.6, ...GLOW, 0.10, 4.2); }
+    });
+    show(2, (x, k) => {
+      const wall = x - 2.6, lampAt = [wall - 11.0, 10.6, 7.6], hit = [wall - 0.6 + beam*9, 6.6, -0.1];
+      posters.push(['suspects', [wall, 6.9, -0.16], [9.1, 5.65], { on: 0.10 + 0.30*k, paper: 1.0 }]);
+      for (let i = 0; i < 13; i++) { const u = (i + 0.5)/13, r = 0.5 + 3.6*u; G.push(...lerp3(lampAt, hit, u), 0.95, 1.0, 0.92, 0.030*k*(1 - 0.5*u), r*0.62); } G.push(...lampAt, 1.0, 1.0, 0.95, 0.9*k, 0.55);
+      const walk = n === 2 ? ease((t - 0.9)/3.0) : 1, px = lerp(wall + 6.2, x + 9.7, walk), step = walk > 0 && walk < 1 ? t*7 : 0.6, y = 3.95 + 0.10*Math.abs(Math.sin(step)), z = 4.6;
+      for (const s of [-1, 1]) { const a = 0.55*Math.sin(step)*s, knee = [px + s*0.42 + Math.sin(a)*0.75, 0.95, z - 0.12], hip = [px + s*0.42, 1.85, z - 0.12], foot_ = [knee[0] + Math.sin(a*0.5 - 0.15)*0.6, 0.14 + 0.18*Math.max(0, -Math.sin(a)), z - 0.12]; bar(d, hip, knee, 0.16, 5, { e: [1.5, 1.6, 1.6, 1] }); bar(d, knee, foot_, 0.13, 5, { e: [1.5, 1.6, 1.6, 1] }); box(d, [foot_[0] + 0.16, 0.10, z - 0.1], [0.34, 0.10, 0.20], 5, { e: [1.2, 1.2, 1.2, 1] }); }
+      box(d, [px, y, z - 0.10], [1.66, 2.28, 0.08], 5, { seed: 6901, e: [0.7, 0.72, 0.7, 1] }); posters.push(['fresh', [px, y, z], [1.60, 2.22], { on: 0.10 + 0.20*k, paper: 0.35 }]); posters.push(['tag', [px + 1.25, y + 2.05, z + 0.12], [0.86, 0.48], { on: 0.95*k + 0.05, paper: 0.2 }]);
+    });
+    show(3, (x, k) => {
+      const shut = n === 3 ? ease((t - 1.5)/0.9) : 0, H = lerp(0.5, 3.75, shut);
+      posters.push(['advice', [x, 5.6, 0.02], [7.7, 4.55], { on: lerp(3.0, 0.30, shut), paper: 0.3 }]); posters.push(['board', [x, 12.0, -0.36], [6.2, 1.05], { on: lerp(1.0, 0.34, shut), paper: 0.9 }]);
+      box(d, [x, 10.2 - H, 0.22], [7.8, H, 0.07], 6, { seed: 6902, e: [0.95, 1.05, 1.08, 1] }); box(d, [x, 10.2 - 2*H, 0.28], [7.8, 0.12, 0.12], 5, { seed: 6903, e: [1.4, 1.4, 1.3, 1] });      // it comes down on the screen, and nobody says so
+      for (let i = 0; i < 5; i++) { const px = x - 6.8 + i*3.4 + 0.5*(hash(i + 70) - 0.5), z = 6.0 + 0.9*hash(i + 71), tall = 2.05, hand = [px + 0.121*tall, 0.715*tall, z + 0.05], up = 3.55 + 0.05*Math.sin(t*1.3 + i); P.push(px, 0, z, tall, 16, 0.8, 1); box(d, hand, [0.075, 0.15, 0.01], 3, { e: [...GLOW, 1.0] });
+        L.push(hand[0], hand[1] + 0.2, z, hand[0], up - 0.42, z, ...GLOW, 0.45, 2); posters.push(['online', [px + 0.1, up, z], [1.28*lerp(1, 1.3, back), 0.40*lerp(1, 1.3, back)], { on: 1.0, paper: 0 }]); G.push(...hand, ...GLOW, 0.20, 0.30); }
+    });
+    const main = X[n]; S.lamp([lerp(main - 5, -30, back), 15, lerp(12, 22, back)], lerp(12, 24, back), cold, lerp(2.4*on(n), 2.3, back)); S.lamp([lerp(main + 7, 22, back), 12, lerp(10, 22, back)], lerp(9, 24, back), cold, lerp(1.5*on(n), 2.0, back));
+    if (n >= 1) S.lamp(n === 2 ? [STAND(2) - 3.2 + beam*9, 7, 5.5] : [STAND(1) + HOLE.x, 3.4, n === 1 ? lerp(-4, 8, ease((t - 1.3)/2.4)) : 8], n === 2 ? 6 : 5, n === 2 ? [1.0, 0.98, 0.88] : GLOW, n === 2 ? 2.2*on(2) : 1.3);
+    place(S, o, (cam, mirrored) => { if (!mirrored) Sets.boxes(cam, bazaar(), o); Sets.boxes(cam, holes(), o); Sets.boxes(cam, d, o); for (const [name, p, h, q] of posters) Sets.poster(cam, name, p, h, o, q); if (P.length) Sets.people(cam, P, { side: [0, 1], light: mul(GLOW, 0.16) }); },
+      { wire: [crossing(ROAD_WIRE, -3.0, 130, 26, { drop: 0.35, thick: lerp(0.06, 0.09, back) }), { along: [1, 0, 0], at: -70 + (t*30 + n*37) % 160, k: 1.8, tail: 0.08 }], lights: cam => { Sets.lines(cam, L); if (!cam.flip) Sets.glows(cam, G); }, wet: 0.08, road: [4.5, 4.5, 0, 0] });
+    for (let i = 0; i <= n; i++) S.name('hole' + (i + 1), [X[i], 0, 1.2]);
+    S.name('hole', [X[n], 6, 0]);
+    S.post.vig = 0.4; S.post.glow = 0.5;
   }
 
   /** something heavy lands: the picture jumps by kick(seconds since), and dust rolls out along the ground */
@@ -768,25 +822,27 @@ window.WorldSteps = function (W, Sets) {
   }
 
   /* ---------- solution.1: who is at the other end ---------- */
-  const doorWall = () => once('door', d => {
+  const doorWall = () => once('door', (d, drums) => {
     box(d, [-10.6, 20, 0], [10, 20, 0.5], 0, { seed: 1000 }); box(d, [11.4, 20, 0], [10, 20, 0.5], 0, { seed: 1001 }); box(d, [0.4, 21.4, 0], [1.02, 18.6, 0.5], 0, { seed: 1002 });
     for (const s of [-1, 1]) for (let k = 0; k < 9; k++) box(d, [s*9.6 + 0.4, 17, 9 + k*11], [1.6, 17 + 6*hash(k + s*5 + 9), 4.6], 0, { seed: 1010 + k + s*20 });     // an alley with no windows at all
     for (const s of [-1, 1]) box(d, [s*11.6 + 0.4, 18, 50], [1, 18, 60], 0, { seed: 1005 + s });
     for (const s of [-1, 1]) box(d, [0.4 + s*0.98, 1.42, 0.45], [0.06, 1.42, 0.14], 2, { seed: 1040 + s }); box(d, [0.4, 2.86, 0.45], [1.04, 0.06, 0.14], 2, { seed: 1042 });
     box(d, [2.15, 1.72, 0.54], [0.42, 0.16, 0.03], 2, { seed: 1043 });                    // the plate where a name should be
-    box(d, [0.4, 1.4, -4.2], [3, 2.6, 0.2], 0, { seed: 1044 }); for (const s of [-1, 1]) box(d, [0.4 + s*2.2, 1.4, -2.2], [0.1, 2.6, 2], 0, { seed: 1045 + s });
-    box(d, [0.9, 0.95, -3.2], [0.42, 0.95, 0.4], 2, { seed: 1048 });                       // a machine, and nobody we can see
+    for (const s of [-1, 1]) { box(d, [0.4 + s*2.6, 1.6, -24], [0.1, 2.0, 23.4], 0, { seed: 1045 + s }); for (let k = 0; k < 20; k++) box(d, [0.4 + s*1.85, 1.35, -3.0 - k*2.1], [0.62, 1.35, 0.86], 2, { seed: 1060 + k + s*30 }); }
+    box(d, [0.4, 3.5, -24], [2.6, 0.1, 23.4], 0, { seed: 1047 }); box(d, [0.4, 0.0, -24], [2.6, 0.03, 23.4], 0, { seed: 1048 }); chair(d, 0.5, -8.2, 0.4, 1090);        // rows of machines going back a long way, and one empty chair
+    for (const [mx, my] of [[-1.7, 1.5], [-2.6, 1.5], [-1.7, 2.3]]) { box(d, [mx, my, 0.60], [0.33, 0.30, 0.10], 5, { seed: 1070 + mx, e: [1.2, 1.2, 1.1, 1] }); box(drums, [mx, my + 0.05, 0.71], [0.13, 0.02, 0.13], 5, { seed: 1071, pitch: Math.PI/2, e: [2.2, 2.2, 2.1, 1] }); slack(d, [mx, my + 0.3, 0.62], [mx - 0.4, 6.4, 0.62], 0.15, 0.022, 4); }     // meters
+    for (const px of [-3.8, 4.3, 5.2]) box(drums, [px, 10, 0.66], [0.10, 10, 0.10], 5, { seed: 1075 + px, e: [0.9, 0.9, 0.92, 1] }); for (const [ax, ay] of [[4.8, 6.2], [-3.0, 7.6], [5.6, 9.4]]) box(d, [ax, ay, 0.85], [0.50, 0.32, 0.32], 5, { seed: 1080 + ax, e: [1.5, 1.5, 1.45, 1] });
     box(d, [0.4, 0.07, 0.9], [1.5, 0.07, 0.7], 0, { seed: 1049 });
   });
   function unnamed(S, t) {
     const go = ease((t - 0.5)/3.7), beam = ease((t - 0.1)/2.3);
-    S.camera([lerp(-1.6, -0.5, go), lerp(3.0, 1.75, go), lerp(64, 9.4, go)], [lerp(0.2, 0.55, go), lerp(4.6, 2.1, go), 0], 40, { shx: 0.42, drift: 0.5 });
+    S.camera([lerp(-1.6, -0.5, go), lerp(3.0, 1.75, go), lerp(64, 8.2, go)], [lerp(0.2, 0.55, go), lerp(4.6, 2.1, go), 0], 40, { shx: 0.42, drift: 0.5 });
     const pulse = 0.55 + 0.45*Math.pow(Math.max(0, Math.sin(S.L*1.4)), 6), d = [];
-    box(d, [0.4 - 0.62, 1.40, 0.10], [0.70, 1.38, 0.05], 2, { seed: 1050, yaw: 0 });        // it stands ajar
-    light(d, [1.02, 1.52, -2.79], [0.045, 0.025, 0.01], [0.80, 0.90, 1.0], pulse); light(d, [0.80, 1.52, -2.79], [0.045, 0.025, 0.01], [0.80, 0.90, 1.0], 0.5);
+    const swing = lerp(0.42, 1.42, ease((t - 2.5)/2.6)); box(d, [-0.50 + 0.88*Math.cos(swing), 1.40, 0.28 - 0.88*Math.sin(swing)], [0.88, 1.38, 0.05], 2, { seed: 1050, yaw: swing });        // it stands ajar; then, with nobody at it, it opens
+    for (let k = 0; k < 20; k++) for (const s of [-1, 1]) for (let q = 0; q < 5; q++) { const h = hash(k*11 + q + s*3), z = -3.0 - k*2.1 + (q - 2)*0.32; light(d, [0.4 + s*1.215, 0.55 + 1.9*h, z], [0.008, 0.028, 0.07], h > 0.86 ? [1.0, 0.35, 0.25] : [0.72, 0.88, 1.0], 0.35 + 0.65*(Math.sin(S.L*(1 + 2*h) + k + q*2) > -0.2 ? 1 : 0.2)); }
     const o = { ...STILL, haze: [0.070, 0.083, 0.089], fog: 0.010, thin: 0.035, spread: 9, amb: [0.24, 0.28, 0.29] }, at = lerp(-50, 0, beam), G = [];
-    S.lamp([1.15, 1.6, -2.3], 1.15, [0.72, 0.86, 1.0], 1.3*pulse); S.lamp([3.6, 4.4, Math.min(62, -at + 4.2)], lerp(6, 4.2, beam), WARM, 2.3*ramp(t, 0.1, 0.5)); S.lamp([1.0, 1.2, 0.3], 1.3, [0.72, 0.86, 1.0], 0.40*pulse);
-    G.push(1.02, 1.52, -2.7, 0.7, 0.85, 1.0, 0.18*pulse, 0.3);
+    S.lamp([0.4, 2.7, -6.5], 4.2, [0.72, 0.86, 1.0], 0.75 + 0.35*pulse); S.lamp([3.6, 4.4, Math.min(62, -at + 4.2)], lerp(6, 4.2, beam), WARM, 2.3*ramp(t, 0.1, 0.5)); S.lamp([1.0, 1.2, 0.3], 1.3, [0.72, 0.86, 1.0], 0.40*pulse);
+    G.push(0.4, 1.6, -20, 0.6, 0.8, 1.0, 0.22, 3.2, 0.4, 0.06, -4, 0.6, 0.8, 1.0, 0.10, -1.8);
     place(S, o, cam => { Sets.boxes(cam, doorWall(), o); Sets.boxes(cam, d, o); }, { wire: [cable(Array.from({ length: 8 }, (_, i) => [2.6, 3.7, 78 - i*11 - (i === 7 ? 0.4 : 0)]), mul(WARM, 0.85), 1, 0.024, 0), { at, k: beam < 1 ? 2.4 : 0, tail: 0.05, lights: 1, colour: [1.0, 0.82, 0.55] }], lights: cam => Sets.glows(cam, G), wet: 0.1, road: [2.4, 2.4, 0, 0] });
     S.post.vig = 0.6;
   }
@@ -864,20 +920,36 @@ window.WorldSteps = function (W, Sets) {
     box(d, [5.4, 6, -7], [40, 14, 0.5], 0, { seed: 1221 });
   });
   function fitted(S, t) {
-    S.camera([3.0 + 0.5*ease(t/7), 6.4, 26.2 - 1.2*ease(t/7)], [3.0, 6.4, 0], 36, { shy: -0.02 });
-    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.004, amb: [0.36, 0.42, 0.435] }, d = [], G = [], L = [];
+    const jolt = SEALS.reduce((n, q) => n + kick(t - q.at - 0.32, 0.10), 0);
+    S.camera([3.0 + 0.5*ease(t/7), 6.4 + jolt, 25.4 - 1.2*ease(t/7)], [3.0, 6.4 + jolt, 0], 36, { shy: -0.02 });
+    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.004, amb: [0.36, 0.42, 0.435] }, d = [], G = [], L = [], D = [];
     SEALS.forEach(({ at, x, y }, i) => {
       const shut = Math.pow(clamp((t - at)/0.32), 2.2), alive = 1 - ramp(t, at + 0.28, at + 0.55), held = 1 - alive;
-      if (i === 0) for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { box(d, [x + 2.0 + c*1.5, y + 1.0 + r*0.12, -0.6 - r*1.2], [0.52, 0.36, 0.04], 11, { seed: r + c, e: [...lerp3(mul(GLOW, 1.7), mul(WARM, 1.35), held), 1] }); box(d, [x + 2.0 + c*1.5, y + 0.45, -0.7 - r*1.2], [0.6, 0.03, 0.3], 0, { seed: r + c }); }
-      if (i === 1) { box(d, [x + 4.3, y + 1.9, -4.6], [2.0, 1.15, 0.08], 16, { seed: 3, e: [...lerp3(mul(GLOW, 1.7), mul(WARM, 1.35), held), 1] }); chair(d, x + 3.4, -1.4, 2.4, 1230); for (let k = d.length - 7*16; k < d.length; k += 16) d[k + 1] += y + 0.15; }
-      if (i === 2) { box(d, [x + 4.3, y + 1.35, -3.2], [1.15, 1.15, 1.15], 0, { seed: 1240, yaw: 0.5 }); for (const e of [-1, 0, 1]) L.push(x + 4.3 + 1.63*Math.sin(0.5) + 0.7*e*Math.cos(0.5) - 0.40, y + 0.25, -1.60 - 0.7*e*Math.sin(0.5), x + 4.3 + 1.63*Math.sin(0.5) + 0.7*e*Math.cos(0.5) - 0.40, y + 2.45, -1.60 - 0.7*e*Math.sin(0.5), ...lerp3(GLOW, mul(WARM, 0.7), held), e ? 0.35 : 1, e ? 1.5 : 3); }
+      const LIT = k => lerp3(mul(GLOW, k), mul(WARM, 1.25), held);
+      if (i === 0) {                                           // the office: one big screen with the same line, its empty chair, and the rows behind
+        box(d, [x + 3.1, y + 1.85, -0.6], [1.35, 1.0, 0.06], 11, { seed: 1, e: [...LIT(1.7), 1] }); box(d, [x + 3.1, y + 0.66, -0.5], [1.7, 0.05, 0.6], 0, { seed: 2 }); for (const a of [-1.5, 1.5]) box(d, [x + 3.1 + a, y + 0.35, -0.5], [0.05, 0.32, 0.5], 2, { seed: 3 });
+        const at = d.length; chair(d, x + 4.6, 0.35, 0.8, 1224); for (let k = at; k < d.length; k += 16) d[k + 1] += y + 0.1;
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(d, [x + 5.3 + c*0.95 - r*0.1, y + 1.05 + r*0.62, -1.6 - r*1.1], [0.42, 0.29, 0.04], 11, { seed: r + c, e: [...LIT(1.3), 1] });
+      }
+      if (i === 1) {                                           // the control room: the switch that says off, dark monitors, the desk, the chair
+        box(d, [x + 4.3, y + 2.0, -3.6], [1.75, 1.25, 0.08], 16, { seed: 3, e: [...LIT(1.7), 1] });
+        for (let c = 0; c < 2; c++) for (let r = 0; r < 3; r++) for (const a of [-1, 1]) box(d, [x + 4.3 + a*(2.25 + c*0.72), y + 1.05 + r*0.85, -3.6], [0.32, 0.37, 0.05], 10, { seed: r + c, e: [0.5, 0.8, 0.65, 0] });
+        box(d, [x + 4.3, y + 0.45, -1.6], [2.6, 0.45, 0.35], 0, { seed: 4 }); light(d, [x + 6.35, y + 3.0, -3.4], [0.09, 0.12, 0.08], lerp3([1.0, 0.10, 0.06], [0.25, 0.04, 0.03], held), 1);
+        const at = d.length; chair(d, x + 3.0, -0.2, 0.5, 1230); for (let k = at; k < d.length; k += 16) d[k + 1] += y + 0.1;
+      }
+      if (i === 2) {                                           // the hangar: the concrete box, its seam open by a hand's breadth until the breaker falls
+        const c = Math.cos(0.45), k = Math.sin(0.45), gap = 0.16*alive; for (const a of [-1, 1]) box(d, [x + 4.4 + a*c*(0.78 + gap), y + 1.6, -2.2 - a*k*(0.78 + gap)], [0.76, 1.42, 1.3], 0, { seed: 1240 + a, yaw: 0.45, e: [1, 1, 1, 1] });
+        light(d, [x + 4.4 + k*1.2, y + 1.6, -2.2 + c*1.2], [0.05 + gap, 1.40, 0.02], LIT(1.0), 1, { yaw: 0.45 }); G.push(x + 4.4 + k*1.4, y + 1.6, -2.2 + c*1.5, ...LIT(1.0), 0.03 + 0.14*alive, 0.8);
+        for (const h of [0.65, 1.6, 2.55]) for (const a of [-1, 1]) L.push(x + 4.4 + k*1.32 + a*c*0.2, y + h, -2.2 + c*1.32 - a*k*0.2, x + 4.4 + k*1.32 + a*c*1.5, y + h, -2.2 + c*1.32 - a*k*1.5, ...LIT(0.8), 0.40, 2);
+      }
       light(d, [x + 4.4, y + 3.12, 0.4], [2.6, 0.035, 0.10], lerp3(mul(GLOW, 0.9), [1.0, 0.68, 0.36], held), 0.55 + 0.35*held); G.push(x + 4.4, y + 2.6, -1.5, ...lerp3(GLOW, WARM, held), 0.09, 3.4);
       const b = breaker(d, [x + 0.3, y + 0.15, 1.25], 0.52, 1 - shut, { seed: 1250 + i*40 });
       G.push(b.jaw[0], b.jaw[1] + 0.8, b.jaw[2], ...WARM, 0.12 + 0.88*held + 0.6*Math.exp(-Math.max(0, t - at - 0.3)*3)*held, 0.10, b.jaw[0], b.jaw[1] + 0.6, b.jaw[2], ...WARM, 0.12*held, 0.9);
-      S.lamp([x + 1.4, y + 2.6, 2.8], 2.0, lerp3(mul(GLOW, 0.7), WARM, held), 0.7 + 0.9*held);
+      dust(D, x + 0.3, 1.8, t - at - 0.32, [0.62, 0.42, 0.22], { n: 20, wide: 1.6 }); for (let k = D.length - 160; k < D.length; k += 8) if (k >= 0 && !D.moved?.[k]) { (D.moved ??= {})[k] = 1; D[k + 1] += y; }
+      S.lamp([x + 2.6, y + 2.4, 2.4], 2.9, lerp3(mul(GLOW, 0.7), WARM, held), 0.7 + 0.9*held);
       S.name('seal' + (i + 1), [x - 0.7, y + 1.8, 1.4]);
     });
-    place(S, o, cam => { Sets.boxes(cam, threeRooms(), o); Sets.boxes(cam, d, o); }, { y: -1.2, wire: [cable([[-60, 9.0, 1.7], [-20, 9.0, 1.7], [2.3, 12.9, 1.7], [5.7, 8.5, 1.7], [9.1, 4.1, 1.7], [22, 9.0, 1.7], [60, 9.0, 1.7]], lerp3(STEEL, WARM, 0.75*ramp(t, 0.9, 4.6)), 0.9, 0.03, 0.15), {}], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); }, road: [4, 4, 0, 0] });
+    place(S, o, cam => { Sets.boxes(cam, threeRooms(), o); Sets.boxes(cam, d, o); }, { y: -1.2, wire: [cable([[-60, 9.0, 1.7], [-20, 9.0, 1.7], [2.3, 12.9, 1.7], [5.7, 8.5, 1.7], [9.1, 4.1, 1.7], [22, 9.0, 1.7], [60, 9.0, 1.7]], lerp3(STEEL, WARM, 0.75*ramp(t, 0.9, 4.6)), 0.9, 0.03, 0.15), {}], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, road: [4, 4, 0, 0] });
     S.post.vig = 0.55;
   }
 
@@ -899,23 +971,30 @@ window.WorldSteps = function (W, Sets) {
     const locked = HOLD.reduce((n, _, i) => n + ramp(t, 1.0 + i*0.7, 1.2 + i*0.7), 0)/6;
     const HOME_AT = 4.95, shut = Math.pow(clamp((t - HOME_AT + 0.3)/0.3), 2.4), done = ramp(t, HOME_AT, HOME_AT + 0.4), jolt = kick(t - HOME_AT, 0.17) + HOLD.reduce((n, _, i) => n + kick(t - 1.0 - i*0.7, 0.035), 0);
     S.camera([0, 5.6 + jolt, 20.7], [0, 5.6 + jolt, 0], 40, { shy: -0.07, drift: 0 });
-    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.008, amb: [0.20, 0.235, 0.24] }, d = [], G = [], W2 = [];
+    const o = { ...STILL, haze: [0.050, 0.060, 0.064], fog: 0.008, amb: [0.20, 0.235, 0.24] }, d = [], DR = [], G = [], W2 = [];
     const s = 1.28, foot = [0, 0.9, -0.8], b = breaker(d, foot, s, 1 - shut, { seed: 1300 }), D = [];
     dust(D, 0, 1.4, t - HOME_AT, [0.62, 0.42, 0.22], { n: 60, wide: 5.5 });
     box(d, [0, 0.45, -0.8], [3.2, 0.45, 1.6], 0, { seed: 1301 }); box(d, [0, 13, -6.5], [60, 16, 1], 0, { seed: 1302 });
+    for (const side of [-1, 1]) for (let q = 0; q < 4; q++) {   // the switch room behind: cabinets, dials, busbars; each side wakes as its cables lock
+      const x = side*(5.6 + q*3.4), n = side < 0 ? 0 : 3, wake = ramp(t, 1.0 + (n + Math.min(q, 2))*0.7, 1.4 + (n + Math.min(q, 2))*0.7);
+      box(d, [x, 4.0, -4.9], [1.45, 4.0, 0.6], 2, { seed: 1330 + q + side*10 }); box(d, [x, 8.6, -4.9], [1.5, 0.12, 0.7], 5, { seed: 1331, e: [0.8, 0.8, 0.8, 1] });
+      for (let c = -1; c <= 1; c++) { box(DR, [x + c*0.85, 6.4, -4.24], [0.33, 0.04, 0.33], 5, { seed: 1340 + c, pitch: Math.PI/2, e: [1.7, 1.65, 1.5, 1] }); const a = lerp(2.4, 0.7 + 0.5*hash(q + c), wake); bar(d, [x + c*0.85, 6.4, -4.16], [x + c*0.85 + 0.26*Math.cos(a), 6.4 + 0.26*Math.sin(a), -4.16], 0.018, 5, { e: [0.5, 0.05, 0.04, 1] }); light(d, [x + c*0.85, 5.6, -4.27], [0.07, 0.07, 0.02], lerp3([0.10, 0.08, 0.06], WARM, wake), 1); }
+      for (let c = 0; c < 4; c++) box(d, [x - 0.9 + c*0.6, 3.2, -4.26], [0.16, 0.85, 0.05], 5, { seed: 1350 + c, e: [0.35, 0.35, 0.36, 1] });
+    }
     HOLD.forEach(([side, py], i) => {
       const y = pixel(S, 960, py, 20.7)[1], x = side*24;
-      const at = 1.0 + i*0.7, on = ramp(t, at - 0.35, at + 0.05), end = [side*(1.75*s + 0.22), y, 0], from = [x, y, 0], hang = 0.12;
+      const at = 1.0 + i*0.7, on = ramp(t, at - 0.35, at + 0.05), end = [side*(1.75*s + 0.22), y, 0], from = [x, y, 0], hang = lerp(1.5 + 0.12*Math.sin(t*2 + i), 0.12, on) + (t > at ? 0.25*Math.exp(-(t - at)*5)*Math.cos((t - at)*26) : 0);      // it hangs slack until it locks, then snaps tight
+      if (t > at && t < at + 0.9) for (let q = 0; q < 14; q++) { const a = t - at, v = 1.5 + 4*hash(i*20 + q); G.push(end[0] + side*v*a*(0.3 + hash(q)), end[1] + (2.4*hash(q + 7) - 0.3)*a - 4.9*a*a, 0.5 + v*0.3*a, ...WARM, 0.9*(1 - a/0.9)**2, 0.03); }
       box(d, [end[0], end[1], end[2]], [0.30, 0.26, 0.26], 2, { seed: 1310 + i });
       const draw = (colour, k, thick) => { const c = cable([from, end], colour, k, thick, hang, 22); W2.push(...c); };
-      draw([0.050, 0.054, 0.058], 1, 0.13);                      // the cable itself
+      draw([0.085, 0.092, 0.098], 1, 0.17);                      // the cable itself
       if (on > 0) { const c = cable([from, end], mul(WARM, 0.95), 1, 0.03, hang, 22), n = Math.ceil(22*on)*12; W2.push(...c.slice(0, n)); }
       if (on >= 1) G.push(...end.slice(0, 2), end[2] + 0.35, ...WARM, 0.55 + 0.45*Math.exp(-(t - at)*3), 0.10, ...end.slice(0, 2), end[2] + 0.35, ...WARM, 0.10, 0.8);
       S.name('holder' + (i + 1), [pixel(S, side < 0 ? 250 : 1670, py, 20.7)[0], y, 0]);
     });
     S.lamp([0, 7.6, 5.4], 5.5, WARM, 0.55 + 0.45*locked + 0.35*done); S.lamp([0, 1.0, 4.6], 3.0, WARM, 0.35 + 0.4*locked); S.lamp([0, 9, 1.5], 13, WARM, 0.06 + 0.10*locked + 0.22*done);
     if (done > 0) G.push(b.jaw[0], b.jaw[1] + 1.05, b.jaw[2], ...WARM, 0.9*done, 0.16, 0, 7, -5.6, ...WARM, 0.05*done, 7);
-    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [W2, {}], lights: cam => { Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, wet: 0.1, road: [4, 4, 0, 0] });
+    place(S, o, cam => { Sets.boxes(cam, d, o); Sets.boxes(cam, DR, { ...o, drums: true }); Sets.poster(cam, 'name', [0, foot[1] + 2.35*s, foot[2] + 0.42*s], [1.12, 0.56], o, { on: 0.10 + 0.85*done, paper: 0.8 }); }, { wire: [W2, {}], lights: cam => { Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, wet: 0.1, road: [4, 4, 0, 0] });
     S.post.vig = 0.4; S.post.soft = 0.6;
   }
 
@@ -935,11 +1014,11 @@ window.WorldSteps = function (W, Sets) {
     const jolt = part === 1 ? kick(t - 0.7, 0.15) + kick(t - 1.6, 0.15) : 0;
     S.camera([view.x, 3.3 + jolt, view.d - 6], [view.x, 3.3 + jolt, GZ], 44, { drift: 0.4, shy: (540 + 3.3*f/(view.d - 1) - foot)/540 });
     const o = { ...STILL, haze: [0.085, 0.10, 0.107], amb: [0.19, 0.22, 0.23], screen: mul(GLOW, 0.22), occ: 0.35, vary: 0.6 }, d = [], L = [], G = [];
-    const s1 = part === 1 ? Math.pow(clamp((t - 0.1)/0.6), 2.4) : 1, s2 = part === 1 ? Math.pow(clamp((t - 1.0)/0.6), 2.4) : 1, D = [], lit = part === 1 ? 0 : part === 2 ? ramp(t, 1.7, 2.3) : 1, ghost = part === 1 ? 0 : part === 2 ? ramp(t, 0.5, 1.2) : 1, bare = part === 3 ? ramp(t, 0.6, 1.4) : 0;
+    const s1 = part === 1 ? Math.pow(clamp((t - 0.1)/0.6), 2.4) : 1, s2 = part === 1 ? Math.pow(clamp((t - 1.0)/0.6), 2.4) : 1, D = [], lit = part === 1 ? 0 : part === 2 ? ramp(t, 1.7, 2.3) : 1, ghost = part === 1 ? 0 : part === 2 ? ramp(t, 0.5, 2.0) : 1, bare = part === 3 ? ramp(t, 0.6, 1.4) : 0;
     if (part === 1) { dust(D, GATES[0], GZ + 1.4, t - 0.7, [0.40, 0.44, 0.48], { wide: 4.5, k: 0.028 }); dust(D, GATES[1], GZ + 1.4, t - 1.6, [0.40, 0.44, 0.48], { wide: 4.5, k: 0.028 }); }
     const half = view.d*0.404*S.cam.res[0]/S.cam.res[1], whole = x => back > 0.01 || Math.abs(x - view.x) + 3.4 < half;   // never a cut gate
-    gate(d, GATES[0], s1, 1400); gate(d, GATES[1], s2, 1420); gate(d, GATES[3], 1, 1440); gate(d, GATES[4], null, 1460);
-    const x = GATES[2], chalk = (a, b, k = 1) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])/0.42)); for (let i = 0; i < n; i++) { const p = lerp3(a, b, (i + 0.08)/n), q = lerp3(a, b, (i + 0.72)/n), j = 0.02*Math.sin(i*7.3 + a[0]*5); L.push(p[0] + j, p[1], GZ, q[0] - j, q[1], GZ, ...BONE, 0.62*ghost*k*(0.6 + 0.4*hash(i + a[0]*9)), 2.6); } };
+    gate(d, GATES[0], s1, 1400); gate(d, GATES[1], s2, 1420); const up4 = part === 1 ? 1 : part === 2 ? 1 - 0.62*ease((t - 2.0)/1.4) : 0.38; gate(d, GATES[3], up4, 1440); /* the one that works: it is lit, and it opens */ gate(d, GATES[4], null, 1460);
+    const x = GATES[2], chalk = (a, b, k = 1) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])/0.42)); for (let i = 0; i < n; i++) { const p = lerp3(a, b, (i + 0.08)/n), q = lerp3(a, b, (i + 0.72)/n), j = 0.02*Math.sin(i*7.3 + a[0]*5); if (part === 2 && (i + 0.5)/n > ghost*1.05) continue; L.push(p[0] + j, p[1], GZ, q[0] - j, q[1], GZ, ...BONE, 0.62*ghost*k*(0.6 + 0.4*hash(i + a[0]*9)), 2.6); } };
     for (const s of [-1, 1]) { chalk([x + s*3.37, 0, 0], [x + s*3.37, 7.0, 0]); chalk([x + s*2.13, 0, 0], [x + s*2.13, 7.0, 0]); }          // the draft: chalk, and nothing behind it
     chalk([x - 3.5, 7.0, 0], [x + 3.5, 7.0, 0]); chalk([x - 3.5, 8.0, 0], [x + 3.5, 8.0, 0]); for (let i = -3; i <= 3; i++) chalk([x + i*0.62, 0.2, 0], [x + i*0.62, 6.8, 0], 0.55);
     S.lamp([GATES[3], 6.4, GZ + 2.6], 4.2, WARM, 1.9*lit); S.lamp([part === 3 ? lerp(view.x - 3, 0, back) : view.x + 4, 9, GZ + 9], lerp(8, 19, back), [0.72, 0.84, 0.94], lerp(2.6, 1.7, back));
@@ -947,7 +1026,9 @@ window.WorldSteps = function (W, Sets) {
     if (lit > 0) { light(d, [GATES[3], 6.72, GZ + 1.12], [0.5, 0.10, 0.06], [1.0, 0.72, 0.42], lit); G.push(GATES[3], 6.7, GZ + 1.3, ...WARM, 0.14*lit, 1.5); }
     if (bare > 0) { light(d, [GATES[4], 0.05, GZ + 0.9], [2.1, 0.05, 0.07], RED, bare); G.push(GATES[4], 0.1, GZ + 1, ...RED, 0.10*bare, -2.2); }
     for (let k = -9; k < 10; k++) box(d, [k*15, 13 + 11*hash(k + 1480), -52 - 12*hash(k + 1500)], [6, 13 + 11*hash(k + 1480), 7], 1, { seed: k + 1520 });
-    place(S, o, cam => Sets.boxes(cam, d, o), { wire: [crossing(4.6, GZ + 0.0, 90, 8.2, { colour: STEEL, k: 0.9, drop: 0.05 }), {}], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, road: [4.1, 4.1, 0, 0] });
+    const plates = [['gate1', GATES[0], 3.7 + (1 - s1)*6.2, 0.22, 1.25], ['gate2', GATES[1], 3.7 + (1 - s2)*6.2, 0.22, 1.25], ['gate3', GATES[2], 3.7, 0, 1.15], ['gate4', GATES[3], 5.95, 1.32, 1.3]];
+    if (lit > 0) G.push(GATES[3], 0.1, GZ + 2.4, ...WARM, 0.12*lit, -4.0, GATES[3], 2.2, GZ - 1.6, ...WARM, 0.07*lit*(1 - up4)/0.62, 2.6);
+    place(S, o, cam => { Sets.boxes(cam, d, o); plates.forEach(([name, x, y, z, size], i) => { if (i === 2 && ghost < 0.5) return; Sets.poster(cam, name, [x, y, GZ + z], [size, size], o, { on: i === 3 ? 0.10 + 0.75*lit : i === 2 ? 0.35 : 0.30, paper: i === 3 ? 0.05 : 0.7 }); }); }, { wire: [crossing(4.6, GZ + 0.0, 90, 8.2, { colour: STEEL, k: 0.9, drop: 0.05 }), {}], lights: cam => { Sets.lines(cam, L); Sets.glows(cam, G); if (!cam.flip) Sets.glows(cam, D); }, road: [4.1, 4.1, 0, 0] });
     GATES.forEach((g, i) => { if (i < 4 && !whole(g)) return; S.name('reg' + (i + 1), [g, 8.4, GZ]); S.name('foot' + (i + 1), [g, 0, GZ + 1]); });
     S.post.vig = 0.4; S.post.soft = 0.55;
   }
@@ -1103,7 +1184,7 @@ window.WorldSteps = function (W, Sets) {
     S.camera(eye, [eye[0], eye[1] + 100*Math.tan(pitch), eye[2] - 100], lerp(58, ABOVE.fov, k), { shx: lerp(0, ABOVE.shx, k), shy: lerp(-0.26, ABOVE.shy, k), drift: 0, near: Math.max(0.1, eye[1]*0.01), far: 4000 });
     const up = ramp(t, 0.1, 1.6), level = reel(S.T), dimmed = 1 - 0.35*ramp(t, 3.6, 5.2), on = ramp(t, 5.6, 6.6), m = LAST, high = ramp(k, 0.3, 0.9);
     const o = { haze: mul([0.32, 0.55, 0.44], up*dimmed*lerp(1, 0.25, high)), fog: lerp(0.0019, 0.0011, high), thin: 0.0036, spread: 20, floor: lerp(0.12, 0.28, high), sun: [0.02, 0.03, -1], amb: mul([0.15, 0.20, 0.185], up*dimmed*lerp(1, 1.6, high)), screen: mul(GLOW, 1.45*level*up*dimmed), street: mul(GLOW, 1.4*level*up*dimmed), vary: 0.62, play: 1, time: t, glass: 0.4, warmC: mul(WARM, 1.12), keyC: mul([0.42, 0.55, 0.52], high), key: [-0.55, 0.62, 0.25], her: [m.id, m.i, m.j, 1], herC: mul(WARM, 0.05 + 1.35*on),
-      word: { ...wordMap(), at: HERS, reach: t < 7 ? 0 : 2.6*Math.exp((t - 7)*1.95), dim: ramp(t, 7.5, 10.5) } };
+      word: { ...wordMap(), at: HERS, reach: t < 7 ? 0 : 2.6*Math.exp((t - 7)*1.95), dim: ramp(t, 7.5, 10.5), melt: Math.pow(4*k*(1 - k), 2) } };
     const sill = [HERS[0], HERS[1] - 1.0, HERS[2]], G = [...HERS, ...WARM, 0.22*on*(1 - high), 0.42, ...HERS, ...WARM, 0.9*on*high, 5];
     const hers = cable([sill, [sill[0] + 9, sill[1] - 2.0, sill[2] + 1], [WIRE_X, WIRE_Y, sill[2] + 1]], mul(GLOW, 0.8), 0.9*dimmed, 0.026, 0.4);
     if (k > 0) { Sets.sky(S.cam, o); if (eye[1] > 12) Sets.boxes(S.cam, sprawl(), { ...o, far: true }); }
@@ -1115,7 +1196,7 @@ window.WorldSteps = function (W, Sets) {
   }
 
   const STEPS = {};
-  const EXPOSE = { 'ruko.1': 1.15, 'solution.2': 1.0, 'solution.5': 1.1, 'solution.6': 1.15, 'gap.6': 1.15, 'policy.1': 1.15, 'regulation.3': 1.15, 'cases.1': 1.2, 'cases.6': 1.35, 'ruko.2': 1.9 };       // the rest: 1.4, in gl.js
+  const EXPOSE = { 'ruko.1': 1.15, 'solution.2': 1.0, 'solution.5': 1.1, 'solution.6': 1.15, 'gap.6': 1.25, 'gap.3': 1.25, 'gap.4': 1.25, 'gap.5': 1.25, 'policy.1': 1.15, 'regulation.3': 1.15, 'cases.1': 1.2, 'cases.6': 1.35, 'ruko.2': 1.9 };       // the rest: 1.4, in gl.js
   const def = (id, wipe, draw) => { STEPS[id] = { wipe, draw: (t, S) => { S.post.exp = EXPOSE[id]; draw(S, t); } }; };
   def('title.1', 0.8, title);
   def('cases.6', 1.0, reelRoom);

@@ -10,19 +10,19 @@ const PAY = 'Meera (hypothetical) · ₹50,000 · ';
 
 // TIMINGS: how many seconds each beat plays before the next one starts. Twelve slides, twelve presses.
 // A slide's last beat has no number: its finished picture stays until you press next.
-// check.mjs refuses a number too short to read the words aloud slowly.
+// check.mjs refuses a number too short to read calmly: most people see this alone, without a speaker.
 const SECONDS = {
   title:        [],
-  cases:        [9.5, 8.5, 8.5, 8.5, 7, 6.5, 9.5],  // Pune, Meera and her payment, Gemini, agents, monitor, Mythos, email > root cause
-  gap:          [10.2, 7.5, 9, 8.5, 6.5],       // reported, refunded, gaps 1-3 > gap 4
+  cases:        [7, 9.5, 7.5, 12.5, 7, 7.5, 13.5],  // Pune, Meera and her payment, Gemini, agents, monitor, Mythos, email > root cause
+  gap:          [8.5, 9.5, 7, 5.5, 5.5],       // reported, refunded, gaps 1-3 > gap 4
   ruko:         [13, 17.5],                  // the runaway and the stop, the missing sign > the idea
-  solution:     [10.5, 10.5, 10.5, 13.5, 10], // where RUKO fits, check, three answers, pause, publish > rules
+  solution:     [15, 15.5, 13, 17, 11], // where RUKO fits, check, three answers, pause, publish > rules
   resources:    [],
   stakeholders: [],
-  regulation:   [10, 7.5],                 // binding, draft and live > missing
+  regulation:   [10, 6.5],                 // binding, draft and live > missing
   policy:       [],
-  risk:         [9],                         // where RUKO is asked > across the apps
-  impact:       [9.5, 9],                    // rollout, what could go wrong > who stops RUKO
+  risk:         [10.5],                         // where RUKO is asked > across the apps
+  impact:       [16.5, 14.5],                    // rollout, what could go wrong > who stops RUKO
   end:          [],
 };
 
@@ -42,7 +42,7 @@ const card = more => ['card', 'Pay\nGuaranteed AI Trading\nmadeup.payee@exampleb
 //           in percent of a 16:9 width; align left|right; follow hides it while its point is off screen
 //   small, bare (no darkening behind), gl (only when the picture is there), seen (already read earlier)
 window.HOLD = 'press → to begin';
-window.HOLD_NOTE = 'Please let each slide play out fully before pressing next.\nNo speaker? Press S to read the spoken words.';
+window.HOLD_NOTE = '12 slides, about 6 minutes. Sound is optional.\nEach slide plays to its end, then “→ next” appears.';
 
 window.DECK = [
   {
@@ -69,14 +69,14 @@ window.DECK = [
         lines: [
           ['kicker', 'Pune', { on: 0.8 }],
           ['h', 'A deepfake of\nRatan Tata.\n₹4,09,100 gone.', { on: 1 }],
-          ['line', 'A nurse, 38, made 11 transfers, according to her complaint.', { on: 2.8 }],
+          ['line', 'A nurse, 38, saw it and made 11 transfers, according to her complaint.', { on: 2.8 }],
           ['src', 'Free Press Journal, 10 Aug 2026. Police registered an FIR.', { on: 2.8 }],
         ] },
       { world: 'cases.6', zone: 'left', money: PAY + 'about to send',
         say: 'Meet Meera, our made-up investor. This is her payment screen. She is about to press send.',
         lines: [
           ['h', 'Now Meera\nis about to\nsend ₹50,000.', { on: 0.2 }],
-          ['line', 'India’s National Stock Exchange has warned of deepfakes of its own chief.', { on: 2.4 }],
+          ['line', 'She has seen a reel like that one. India’s National Stock Exchange has warned of deepfakes of its own chief.', { on: 2.4, small: true }],
           ['src', 'NSE caution, 10 June 2024.', { on: 2.4 }],
           ['note', 'Meera (hypothetical)', { on: 0.4, pin: 'meera', xy: [0.7, 0.72], align: 'left', at: [-1.6, 1], bare: true }],
           card({ on: 1.4 }),
@@ -84,7 +84,7 @@ window.DECK = [
       { world: 'cases.1', zone: 'low', hijack: true,
         say: 'Now the tools themselves. Gemini got stuck, calling itself a disgrace.',
         lines: [
-          ['kicker', 'Gemini, 2025', { on: 2.9 }],
+          ['kicker', 'AI tools fail too: Gemini, 2025', { on: 2.9 }],
           ['h', 'It kept repeating.', { on: 3 }],
           ['q', 'Google described it as a looping bug. It is not evidence of feelings.', { on: 4 }],
           ['src', 'Engadget, 8 Aug 2025.', { on: 4 }],
@@ -96,7 +96,7 @@ window.DECK = [
           ['mono', 'task: chip software', { on: 0.2, off: 'taskDark', pin: 'task', xy: [0.5, 0.45] }],
           ['kicker', 'OpenAI research model, 2026', { on: 0.5 }],
           ['h', '17 agents set their own goals.', { on: 0.7 }],
-          ['q', 'Set to chip software, they made poems, music, a virtual wedding and small models they called a “daughter”.', { on: 2 }],
+          ['q', 'Set to chip software, they made poems, music, a virtual wedding and a small model “daughter”.', { on: 2 }],
           ['q', 'A person opened the connection; the model did not break out.', { on: 3.2 }],
           ['src', 'OpenAI, 23 December 2026.', { on: 0.5 }],
         ] },
@@ -105,7 +105,7 @@ window.DECK = [
         lines: [
           ['mono', 'automatic review: off', { on: 'line', pin: 'review', xy: [0.5, 0.4], bare: true }],
           ['h', 'A monitor saw. It stayed quiet.', { on: 'alarmStop' }],
-          ['line', 'The employee had asked for it.', { on: 'close' }],
+          ['line', 'The safety review was off. An employee had asked for that.', { on: 'close' }],
           ['src', 'OpenAI, December 2026.', { on: 0.3 }],
         ] },
       { world: 'cases.4', zone: 'low', speed: 1.4,
@@ -166,17 +166,17 @@ window.DECK = [
         lines: [
           ['h', 'Why today’s checks are not enough', { on: 0.2 }],
           ['src', 'SEBI press release 64/2025; SEBI circular, 9 Jan 2026; Home Ministry (PIB), 22 Dec 2026; SEBI paper, 20 June 2025.', { on: 0.4 }],
-          ['tag', 'Gap 1: a silent sign\nSEBI’s green sign marks\na genuine payee. If it is\nmissing, you must notice.', { small: true, pin: 'hole1', row: 'hole1', follow: true, xy: [0.15, 0.82], at: [0, 1.6], on: 'finger' }],
+          ['tag', 'Gap 1: silent sign\nSEBI’s green sign marks a\nregistered payee. Missing?\nYou must notice.', { small: true, pin: 'hole1', row: 'hole1', follow: true, xy: [0.15, 0.82], at: [0, 4.5], on: 'finger' }],
         ] },
       { world: 'gap.4', zone: 'top', keep: true,
         say: 'Two: SEBI’s two-hour glitch rule exempts decision support tools. We read that as leaving AI out.',
-        lines: [['tag', 'Gap 2: a hole in the rule\nSEBI’s two-hour glitch rule\nexempts “decision support\ntools” (AI: our reading).', { small: true, pin: 'hole2', row: 'hole1', follow: true, xy: [0.38, 0.8], at: [0, 1.6], on: 'finger' }]] },
+        lines: [['tag', 'Gap 2: a hole for AI\nSEBI’s glitch rule exempts\n“decision support tools”\n(AI: our reading).', { small: true, pin: 'hole2', row: 'hole1', follow: true, xy: [0.38, 0.8], at: [0, 4.5], on: 'finger' }]] },
       { world: 'gap.5', zone: 'top', keep: true,
         say: 'Three: lists know suspects. A new account is on no list.',
-        lines: [['tag', 'Gap 3: lists know suspects\nA new account\nis on no list\n(our reading).', { small: true, pin: 'hole3', row: 'hole1', follow: true, xy: [0.62, 0.8], at: [0, 1.6], on: 'finger' }]] },
-      { world: 'gap.6', zone: 'top', keep: true,
+        lines: [['tag', 'Gap 3: new account\nOn no list of known\nsuspects (our reading).', { small: true, pin: 'hole3', row: 'hole1', follow: true, xy: [0.62, 0.8], at: [0, 4.5], on: 'finger' }]] },
+      { world: 'gap.6', speed: 0.6, zone: 'top', keep: true,
         say: 'Four: in SEBI’s draft, no one tells you when an AI tool stops.',
-        lines: [['tag', 'Gap 4: you are not told\nIn SEBI’s draft, no one\ntells you when an\nAI tool stops.', { small: true, pin: 'hole4', row: 'hole1', follow: true, xy: [0.85, 0.82], at: [0, 1.6], on: 'finger' }]] },
+        lines: [['tag', 'Gap 4: no notice\nSEBI’s draft: you are not\ntold when an AI tool stops.', { small: true, pin: 'hole4', row: 'hole1', follow: true, xy: [0.85, 0.82], at: [0, 4.5], on: 'finger' }]] },
     ],
   },
 
@@ -201,12 +201,14 @@ window.DECK = [
           ['src', 'SEBI press release 64/2025: its absence is a caution to investors.', { on: 7.4 }],
           ['sr', 'On the payment screen an empty dashed triangle marks where SEBI’s green sign should be.'],
         ] },
-      { world: 'ruko.2', zone: 'left', money: PAY + 'this time she asks first',
+      { world: 'ruko.2', zone: 'left pair', money: PAY + 'this time she asks first',
         say: 'The runaway was staged, but it is rule one: when AI repeats itself, halt it. RUKO says stop when the sign is missing. It checks who gets the money, pauses before it moves, and publishes what failed.',
         lines: [
           ['deva', 'रुको', { on: 0.2, small: true }],
-          ['h', 'RUKO says stop\nwhen the sign\nis missing.', { on: 0.5 }],
+          ['kicker', 'Hindi for stop', { on: 0.3 }],
+          ['h', 'RUKO says stop when\nthe sign is missing.', { on: 0.5 }],
           ['line', 'Check who gets the money. Pause before it moves. Publish what failed.', { on: 1.8, small: true }],
+          ['q', 'The runaway was staged. It is rule one: when AI repeats itself, halt it.', { on: 2.8 }],
           ['q', 'Our proposal. It never recommends a stock. The name echoes India’s own mantra: Ruko, Socho, Action lo.', { on: 3 }],
           ['src', 'News On AIR (Home Minister on the PM’s mantra).', { on: 3 }],
         ] },
@@ -220,7 +222,7 @@ window.DECK = [
         say: 'WhatsApp and SEBI warn about the message. Banks stop known suspects. RUKO asks one more thing: is the payee registered?',
         lines: [
           ['h', 'They look\nfor suspects.\nRUKO looks for\nthe registered.', { on: 0.4 }],
-          ['line', 'Suspect Registry and FRI: ₹38,822 crore and ₹5,043 crore stopped or prevented so far.', { on: 2.4, small: true }],
+          ['line', 'India’s Suspect Registry and Fraud Risk Indicator: ₹38,822 crore and ₹5,043 crore stopped or prevented so far.', { on: 2.4, small: true }],
           ['q', 'How they differ is our reading.', { on: 3 }],
           ['src', 'Home Ministry (PIB), 22 Dec 2026; Telecom Department (PIB), 8 Sep 2026; Meta, 8 Dec 2026.', { on: 3 }],
           ['tag', 'The message\nWhatsApp Scam Alert,\nwith SEBI, since\n8 December 2026', { small: true, on: 'message', pin: 'message', xy: [0.58, 0.8], at: [0, 13] }],
@@ -231,23 +233,22 @@ window.DECK = [
         lines: [
           ['kicker', 'Our proposal', { on: 0.3 }],
           ['h', '1 Check', { on: 0.4 }],
-          ['line', 'On the payment screen only the sign decides: is the ID in SEBI’s @valid format?', { on: 1.2, small: true }],
+          ['line', 'On the payment screen only SEBI’s sign decides. Registered brokers and funds collect UPI payments on @valid IDs.', { on: 1.2, small: true }],
           ['line', 'A bank account carries no sign: use SEBI Check.', { on: 3.4, small: true }],
           ['line', 'A forwarded tip: SEBI’s public list, and the official’s own channel.', { on: 5, small: true }],
-          ['q', 'Fixed rules decide, not an AI. Deepfake detectors only support: on real 2024 fakes their score (AUC) fell by about half.', { on: 6.8 }],
-          ['src', 'SEBI circular, 11 June 2025; SEBI press release 64/2025; SEBI list of registered intermediaries; arXiv 2503.02857.', { on: 6.8 }],
+          ['q', 'Fixed rules decide, not an AI. Deepfake detectors only support.', { on: 6.8 }],
+          ['src', 'SEBI circular, 11 June 2025; SEBI press release 64/2025; SEBI list of registered intermediaries.', { on: 6.8 }],
         ] },
       { world: 'solution.5', zone: 'left', money: PAY + 'answer: Danger', moneyOn: 'danger',
         say: 'A tip gets three answers. Verified: a genuine identity, never a safe investment. Not verified. Danger: something contradicts. A prototype works today.',
         lines: [
           ['kicker', 'Three answers for a forwarded tip', { on: 0.3 }],
           ['h', 'Verified', { on: 'verified', small: true }],
-          ['line', 'The official records match.', { on: 'verified', small: true }],
+          ['line', 'The identity matches. This never means the investment is safe.', { on: 'verified', small: true }],
           ['h', 'Not verified', { on: 'notVerified', small: true }],
-          ['line', 'RUKO cannot confirm one of them.', { on: 'notVerified', small: true }],
+          ['line', 'Nothing here proves who gets the money.', { on: 'notVerified', small: true }],
           ['h', 'Danger', { on: 'danger', small: true }],
-          ['line', 'Something contradicts them.', { on: 'danger', small: true }],
-          ['q', '“Verified” means the identity is genuine,\nnever that the investment is safe.', { on: 'hold' }],
+          ['line', 'Something here does not fit.', { on: 'danger', small: true }],
           ['line', 'It works today: a student prototype. Scan on the last slide.', { on: 7.6, small: true }],
         ] },
       { world: 'solution.2', zone: 'narrow', money: PAY + 'her choice', moneyOn: 'stopped',
@@ -326,21 +327,21 @@ window.DECK = [
       { world: 'regulation.1', zone: 'top',
         say: 'Rule 16C makes firms answer for AI. RBI is drafting a stop switch. RUKO tells you when to press it.',
         lines: [
-          ['h', 'RBI is drafting the switch.\nRUKO tells you when to press it.', { on: 0.3 }],
+          ['h', 'RBI is drafting a stop switch.\nRUKO tells you when to press it.', { on: 0.3 }],
           ['src', 'SEBI Regulation 16C; RBI/2026-27/167; SEBI paper, 20 June 2025; RBI draft, 23 Nov 2026 (TaxGuru’s copy).', { on: 0.5 }],
           ['tag', 'Regulation 16C\nfirms “solely\nresponsible” for AI', { small: true, pin: 'foot1', row: 'foot1', follow: true, xy: [0.1, 0.8], at: [0, 5], on: 'gate1' }],
-          ['tag', 'RBI, from 1 Jan 2027\nignoring a clear scam\nwarning counts as\nnegligence', { small: true, pin: 'foot2', row: 'foot1', follow: true, xy: [0.3, 0.8], at: [0, 5], on: 'gate2' }],
+          ['tag', 'RBI, from Jan 2027\nignoring a clear scam\nwarning is negligence', { small: true, pin: 'foot2', row: 'foot1', follow: true, xy: [0.3, 0.8], at: [0, 5], on: 'gate2' }],
         ] },
       { world: 'regulation.2', zone: 'top', keep: true,
         say: 'SEBI’s AI paper is still a draft. Verified payment names and SEBI Check are live.',
         lines: [
-          ['tag', 'Draft only\nkill switches optional.\nNo final guidelines found\nas of 28 Dec 2026', { small: true, pin: 'foot3', row: 'foot1', follow: true, xy: [0.5, 0.8], at: [0, 5], on: 'ghost' }],
-          ['tag', 'Live\n“@valid” IDs and\nSEBI Check', { small: true, pin: 'foot4', row: 'foot1', follow: true, xy: [0.7, 0.8], at: [0, 5], on: 'lit' }],
+          ['tag', 'Draft only\nSEBI’s AI paper: we\nfound no final version\nby 28 Dec 2026', { small: true, pin: 'foot3', row: 'foot1', follow: true, xy: [0.5, 0.8], at: [0, 5], on: 'ghost' }],
+          ['tag', 'Live\n“@valid” IDs,\nSEBI Check', { small: true, pin: 'foot4', row: 'foot1', follow: true, xy: [0.7, 0.8], at: [0, 5], on: 'lit' }],
         ] },
       { world: 'regulation.3', zone: 'top', keep: true,
         say: 'Missing, as we read it: an app’s duty to warn when the sign is absent, and a glitch rule for AI.',
         lines: [
-          ['tag', 'Missing (our reading)\nan app’s duty to warn\nwhen the sign is absent;\na glitch rule for AI', { small: true, pin: 'foot5', row: 'foot1', follow: true, xy: [0.9, 0.8], at: [0, 5], on: 'open' }],
+          ['tag', 'Missing (our reading)\nan app’s duty to warn\nwhen the sign is absent', { small: true, pin: 'foot5', row: 'foot1', follow: true, xy: [0.9, 0.8], at: [0, 5], on: 'open' }],
         ] },
     ],
   },
@@ -353,12 +354,12 @@ window.DECK = [
         lines: [
           ['kicker', 'Our proposals', { on: 0.3 }],
           ['h', 'Five changes', { on: 0.4 }],
-          ['q', 'The first needs NPCI and RBI. The rest extend SEBI’s own rules, draft and tool.', { on: 'slam4' }],
+          ['q', 'The first needs NPCI and RBI. The rest extend SEBI’s rules, draft and tool.', { on: 'slam4' }],
           ['src', 'SEBI consultation paper, 20 June 2025; SEBI circular, 9 Jan 2026.', { on: 'slam1' }],
           ['tag', 'Make the sign speak\napps warn when an\ninvestment ID\nis not @valid', { small: true, follow: true, pin: 'base1', row: 'base1', xy: [0.14, 0.82], at: [0, 3], on: 'slam1' }],
-          ['tag', 'Require the stop\na kill switch for\ninvestor AI, and\nyou are told', { small: true, follow: true, pin: 'base2', row: 'base1', xy: [0.32, 0.82], at: [0, 3], on: 'slam2' }],
-          ['tag', 'Two people\nto switch off a\nsafety monitor', { small: true, follow: true, pin: 'base3', row: 'base1', xy: [0.5, 0.82], at: [0, 3], on: 'slam3' }],
-          ['tag', 'Two-hour rule\nSEBI’s glitch rule\nalso covers\ninvestor AI', { small: true, follow: true, pin: 'base4', row: 'base1', xy: [0.68, 0.82], at: [0, 3], on: 'slam4' }],
+          ['tag', 'Require the stop\nkill switches, and\nyou are told', { small: true, follow: true, pin: 'base2', row: 'base1', xy: [0.32, 0.82], at: [0, 3], on: 'slam2' }],
+          ['tag', 'Two people\nto switch off\na monitor', { small: true, follow: true, pin: 'base3', row: 'base1', xy: [0.5, 0.82], at: [0, 3], on: 'slam3' }],
+          ['tag', 'Two-hour rule\nSEBI’s glitch rule\ncovers AI too', { small: true, follow: true, pin: 'base4', row: 'base1', xy: [0.68, 0.82], at: [0, 3], on: 'slam4' }],
           ['tag', 'Open SEBI Check\nto apps,\nby API', { small: true, follow: true, pin: 'base5', row: 'base1', xy: [0.86, 0.82], at: [0, 3], on: 'slam5' }],
         ] },
     ],
@@ -434,7 +435,7 @@ window.DECK = [
           ['h', 'RUKO will not make AI safe.', { on: 'words', small: true }],
           ['line', 'It adds one check and one pause before money moves.', { on: 5.2 }],
           ['qr', 'try/qr.svg\nTry RUKO now\nStudent prototype\njaisnavbuildsrandomshit.github.io\n/ruko-ai-circuit-breakers/try', { on: 10.8, xy: [0.8, 0.42] }],
-          ['refs', 'Free Press Journal, 10 Aug 2026\nNSE caution, 10 Jun 2024\nEngadget, 8 Aug 2025\nOpenAI on EIM-1, Dec 2026\nMythos system card, Apr 2026\nPIB, 22 Jul, 8 Sep, 22 Dec 2026\nETV Bharat, on 2025 losses\nSEBI press release 64/2025\nSEBI circular, 11 Jun 2025\nSEBI circular, 9 Jan 2026\nSEBI AI/ML paper, 20 Jun 2025\nSEBI Regulations, reg. 16C\nSEBI IPEF Regulations, 2009\nSEBI registered intermediaries\nRBI/2026-27/167\nRBI draft, 23 Nov 2026\nCERT-In, 28 Apr 2022\nMeta, 8 Dec 2026\nBehind Fintech, 24 Dec 2026\nDeepfakes: arXiv 2503.02857\nNews On AIR, the mantra', { on: 11.2, zone: 'refs' }],
+          ['refs', 'Free Press Journal, 10 Aug 2026\nNSE caution, 10 Jun 2024\nEngadget, 8 Aug 2025\nOpenAI on EIM-1, Dec 2026\nMythos system card, Apr 2026\nPIB, 22 Jul, 8 Sep, 22 Dec 2026\nETV Bharat, on 2025 losses\nSEBI press release 64/2025\nSEBI circular, 11 Jun 2025\nSEBI circular, 9 Jan 2026\nSEBI AI/ML paper, 20 Jun 2025\nSEBI Regulations, reg. 16C\nSEBI IPEF Regulations, 2009\nSEBI registered intermediaries\nRBI/2026-27/167\nRBI draft, 23 Nov 2026\nCERT-In, 28 Apr 2022\nMeta, 8 Dec 2026\nBehind Fintech, 24 Dec 2026\nNews On AIR, the mantra', { on: 11.2, zone: 'refs' }],
         ] },
     ],
   },
@@ -451,10 +452,10 @@ window.PAGES = {
   ], note: 'None of the three AI failures was in a securities market. Anthropic: this “does not demonstrate the model fully escaping containment”.\nRoot cause (our reading): every time, there was a sign. Nothing said stop.' },
   gap: { layout: 'lead', head: 'Why today’s checks are not enough', panels: [
     [2, 'About 0.4% was refunded.', 'More than ₹56,087 crore of cyber fraud was reported in India in three years. More than ₹206 crore was refunded: 1 window in 272. More than ₹9,079 crore was frozen (lien). In 2025, about 76% of the losses were investment fraud.', 'All cyber fraud, not only investment scams, 2023-24 to 2025-26. Home Ministry (PIB), 22 July 2026; ETV Bharat, citing Home Ministry data.'],
-    [3, 'Gap 1: a silent sign', 'SEBI’s green sign marks a genuine payee. If it is missing, you must notice.', 'SEBI press release 64/2025.', 2],
-    [4, 'Gap 2: a hole in the rule', 'SEBI’s two-hour glitch rule exempts “decision support tools” (AI: our reading).', 'SEBI circular, 9 Jan 2026.', 2.6],
-    [5, 'Gap 3: lists know suspects', 'A new account is on no list (our reading).', 'Home Ministry (PIB), 22 Dec 2026.', 2.6],
-    [6, 'Gap 4: you are not told', 'In SEBI’s draft, no one tells you when an AI tool stops.', 'SEBI paper, 20 June 2025.', 2],
+    [3, 'Gap 1: a silent sign', 'SEBI’s green sign marks a registered payee. If it is missing, you must notice.', 'SEBI press release 64/2025.', 2],
+    [4, 'Gap 2: a hole for AI', 'SEBI’s two-hour glitch rule exempts “decision support tools” (AI: our reading).', 'SEBI circular, 9 Jan 2026.', 2.6],
+    [5, 'Gap 3: a new account', 'Lists hold known suspects. A new account is on none (our reading).', 'Home Ministry (PIB), 22 Dec 2026.', 2.6],
+    [6, 'Gap 4: no one tells you', 'SEBI’s draft: you are not told when an AI tool stops.', 'SEBI paper, 20 June 2025.', 2],
   ], note: 'SEBI is India’s market regulator. Its sign appears when you pay a registered firm’s @valid ID.\nThe time to stop a payment is before it moves.' },
   ruko: { layout: 'stop', head: 'RUKO says stop when the sign is missing.', panels: [
     [1, 'RUKO is Hindi for stop.', 'Check who gets the money. Pause before it moves. Publish what failed. It never recommends a stock. The name echoes India’s own mantra: Ruko, Socho, Action lo.', 'Our proposal. Mantra: News On AIR (Home Minister on the PM’s mantra).'],
@@ -463,8 +464,8 @@ window.PAGES = {
   ] },
   solution: { layout: 'six', head: 'They look for suspects. RUKO looks for the registered.', panels: [
     [1, 'Where RUKO fits', 'WhatsApp Scam Alert, with SEBI, warns about the message. Suspect Registry and FRI know suspects: ₹38,822 crore and ₹5,043 crore stopped or prevented so far. RUKO asks: is the payee registered? (Our reading.)', 'Meta, 8 Dec 2026; PIB, 22 Dec and 8 Sep 2026.'],
-    [2, '1 Check', 'On the payment screen only the sign decides: is the ID in SEBI’s @valid format? A bank account: SEBI Check. A forwarded tip: SEBI’s public list and the official’s own channel. Fixed rules, not an AI.', 'SEBI circular, 11 June 2025; arXiv 2503.02857.'],
-    [3, 'Three answers for a forwarded tip', 'Verified: the records match. Not verified: RUKO cannot confirm. Danger: something contradicts. “Verified” never means the investment is safe.', 'A student prototype works today: see page 12.'],
+    [2, '1 Check', 'On the payment screen only the sign decides: is the ID in SEBI’s @valid format? A bank account: SEBI Check. A forwarded tip: SEBI’s public list and the official’s own channel. Fixed rules, not an AI.', 'SEBI circular, 11 June 2025; SEBI PR 64/2025.'],
+    [3, 'Three answers for a forwarded tip', 'Verified: the identity matches. This never means the investment is safe. Not verified: nothing here proves who gets the money. Danger: something here does not fit.', 'A student prototype works today: see page 12.'],
     [4, '2 Pause', 'A new personal payee? The app asks: “Is this for shares, funds or trading?” Yes, and not confirmed: a stop screen. No: “This ID has no SEBI green sign. If anyone promised you returns, stop.” It cannot block a payment.', ''],
     [5, '3 Publish', 'Extend SEBI’s two-hour glitch rule to investor-facing AI. Exchanges already publish brokers’ glitches. Only failures that are not cyber attacks: CERT-In’s 6-hour rule stays.', 'SEBI circular, 9 Jan 2026; CERT-In, 28 April 2022.'],
     [6, 'Each warning sets one rule', 'It repeats? It halts at a set limit. Alarm off? Two people. More than asked? Hard limits. For firms’ own AI tools, not for checks on tips.', 'All of this is our proposal.'],

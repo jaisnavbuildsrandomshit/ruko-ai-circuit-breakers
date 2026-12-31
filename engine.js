@@ -1,6 +1,6 @@
 // Twelve slides, twelve presses: each slide plays its beats by itself and stops on a finished picture.
-// Keys: right/space/click next slide, left previous (finished), down next beat (rehearsal), P pause,
-//       M sound, - + volume, F fullscreen, S notes, Home the opening screen, End the last slide.
+// Keys: right/space/click next slide, once this one has played to its end; left previous (finished), P pause,
+//       M sound, - + volume, F fullscreen, S notes, Home the opening screen.
 // URL:  #slide or #slide.beat   ?static=1 finished pictures   ?t=1.2 one exact moment of a beat
 //       ?nogl=1 plain fallback  ?perf=1 frame times           ?print=1 one page per slide, for a PDF
 'use strict';
@@ -474,10 +474,12 @@
     chrome();
   }
 
-  // the silence on slide 4 cannot be cut: until रुको has appeared, nothing moves it on
+  // nothing moves on until the slide has played to its end; one that has been watched to its end does not lock again
+  const watched = new Set();
+  const ended = () => slide >= 0 && beat === lastBeat(slide) && t >= end;
   function waiting() {
-    const word = slide === RUKO && beat === 0 && lines.find(line => line.kind === 'deva');
-    return !STILL && word && t < word.start + word.dur;
+    if (ended()) watched.add(slide);
+    return !STILL && slide >= 0 && !watched.has(slide);
   }
   let pressed = -1e9;
   function once(move) { // a clicker that fires twice must not skip a slide
@@ -487,23 +489,15 @@
     move();
   }
   function next() {
-    paused = false; // first, so that a deck paused by mistake always moves again
-    if (waiting() || slide === LAST) return;
+    if (paused) return togglePause(); // a press wakes a paused deck, and nothing more
+    if (waiting()) return chip('let it finish');
+    if (slide === LAST) return;
     show(slide + 1, STATIC ? lastBeat(slide + 1) : 0);
   }
   function prev() {
     paused = false;
     if (slide > 0) show(slide - 1, lastBeat(slide - 1), { still: true });
     else if (slide === 0) hold();
-  }
-  function skip() {
-    if (slide < 0 || waiting()) return;
-    paused = false;
-    if (beat < lastBeat(slide)) return show(slide, beat + 1);
-    t = end; // the last beat: finish it at once
-    heard = cues.length;
-    W?.goto(step, { instant: true });
-    sound?.hush();
   }
 
   /* ---------- one frame ---------- */
@@ -547,6 +541,7 @@
     }
     hijack(at);
     runaway(at);
+    $('next').hidden = STILL || paused || slide < 0 || slide === LAST || waiting();
     let tension = 0.2;
     try {
       if (W) {
@@ -636,8 +631,8 @@
     const KEYS = {
       ArrowRight: () => once(next), PageDown: () => once(next), ' ': () => once(next), Enter: () => once(next),
       ArrowLeft: () => once(prev), ArrowUp: () => once(prev), PageUp: () => once(prev), Backspace: () => once(prev),
-      ArrowDown: skip, p: togglePause, P: togglePause,
-      Home: hold, End: () => show(LAST, STATIC ? lastBeat(LAST) : 0),
+      p: togglePause, P: togglePause,
+      Home: hold,
       f: toggleFullscreen, F: toggleFullscreen, s: toggleNotes, S: toggleNotes,
       m: () => sound && chip(sound.toggle() ? 'Sound off' : 'Sound on'), M: () => KEYS.m(),
       '-': volume(-1), _: volume(-1), '+': volume(1), '=': volume(1),
@@ -779,7 +774,7 @@
     get at() { return slide < 0 ? 'hold' : `${DECK[slide].id}.${beat + 1}`; },
     get slide() { return slide + 1; },
     get beat() { return beat + 1; },
-    get done() { return slide >= 0 && beat === lastBeat(slide) && t >= end; },
+    get done() { return ended(); },
     get paused() { return paused; },
     get gl() { return !!W; },
     get scale() { return W?.scale ?? 1; },

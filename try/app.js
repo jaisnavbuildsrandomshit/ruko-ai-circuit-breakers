@@ -1,10 +1,14 @@
 // The page. ruko.js decides, words.js speaks, this file only draws. Text goes in as text nodes, never as HTML.
-const { check, ask, tripped, maySilence, mayDo, addRow, rowHash, brokenAt, LIMIT } = RUKO;
+const { check, ask, read, readId, formatRight, toStop, ROUNDS, tripped, maySilence, mayDo, addRow, rowHash, brokenAt, LIMIT } = RUKO;
 const $ = s => document.querySelector(s);
 const SEBI_CHECK = 'https://siportal.sebi.gov.in/intermediary/sebi-check';
 const SEBI_LIST = 'https://www.sebi.gov.in/sebiweb/other/OtherAction.do?doRecognised=yes';
 
-const state = { lang: 0, answer: null, amount: '', marked: false, saidNo: false, asked: false, wrong: [], paused: false, rows: [], tampered: false, view: 'stop', on: true };
+const state = { lang: 0, answer: null, amount: '', marked: false, saidNo: false, asked: false, wrong: [], paused: false, rows: [], tampered: false, view: 'stop', on: true,
+  found: [], nothing: null, say: '', kept: 0, round: 0, picks: [] };
+// Every new answer starts clean: nothing of the last one may stay behind.
+const settle = (answer, amount, more) => Object.assign(state, { answer, amount, marked: false, asked: false, found: [], nothing: null }, more);
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');
 const t = (key, vars = {}) => WORDS[key][state.lang].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
 
 function el(tag, props = {}, ...kids) {
@@ -30,7 +34,7 @@ function drawSheet() {
 }
 function reply(answer) {
   state.saidNo = answer === 'no' && !state.paused;
-  if (answer && !state.paused) Object.assign(state, { answer: ask(answer, PAYEE), amount: '50000', marked: false, asked: answer !== 'no' });
+  if (answer && !state.paused) settle(ask(answer, PAYEE), '50000', { asked: answer !== 'no' });
   drawSheet();
   if (state.paused || state.answer && answer) present('check');
   else {
@@ -66,10 +70,7 @@ function drawQuestions() {
 function runCheck() {
   if (!state.paused) {
     const input = Object.fromEntries(new FormData(form));
-    state.answer = check(input);
-    state.amount = input.amount.normalize('NFKC').replace(/\..*$|\D/g, '').replace(/^0+/, '').slice(0, 10);
-    state.marked = false;
-    state.asked = false;
+    settle(check(input), input.amount.normalize('NFKC').replace(/\..*$|\D/g, '').replace(/^0+/, '').slice(0, 10));
   }
   drawSheet();
   present('tip');
@@ -96,20 +97,34 @@ function drawPaused(into) {
   into.replaceChildren(el('h2', {}, t('paused')), el('p', { className: 'say' }, t('pausedLine')), el('p', {}, t('pausedWhy')), button('restart', () => {
     state.paused = false;
     state.wrong = [];
-    state.answer = null;
-    state.asked = false;
+    settle(null, '');
     draw();
     $('#break').hidden ? $('main > section:not([hidden]) h1').focus() : $('#self button').focus();
   }));
 }
+// On the payment sheet RUKO says "not confirmed"; the three verdicts belong to tips that someone checks.
+const verdictWord = a => state.asked && a.verdict === 'notVerified' ? 'notConfirmed' : a.verdict;
 function drawAnswer() {
   const box = $('#answer'), a = state.answer;
-  box.hidden = !a && !state.paused;
+  box.hidden = !a && !state.paused && !state.nothing;
   if (box.hidden) return;
   if (state.paused) return drawPaused(box);
+  if (!a) {
+    box.className = 'answer';
+    return box.replaceChildren(el('h2', {}, t('nothing')), el('p', { className: 'say' }, t('nothingLine')),
+      state.nothing.length ? el('p', { className: 'id' }, t('skipped', { list: state.nothing.slice(0, 5).join(', ') })) : '',
+      link('sebiLink', SEBI_CHECK, 'textlink'));
+  }
   box.className = 'answer ' + a.verdict;
   box.replaceChildren(
-    el('h2', {}, t(a.verdict)),
+    state.found.length > 1 ? el('div', { className: 'found' }, el('p', { className: 'help' }, t('foundMany', { n: state.found.length })),
+      ...state.found.map((f, i) => el('button', { type: 'button', 'aria-pressed': String(f === a), onclick: () => {
+        state.answer = f;
+        state.marked = false;
+        drawAnswer();
+        box.querySelectorAll('.found button')[i].focus();
+      } }, el('span', { translate: false }, f.id), el('strong', { className: f.verdict }, t(f.verdict))))) : '',
+    el('h2', {}, t(verdictWord(a))),
     el('p', { className: 'say' }, t(a.verdict + 'Line')),
     a.id ? el('p', { className: 'id', translate: false }, a.id) : '',
     ...reasonList(a.reasons, ['extra', 'bad', 'open', 'ok']),
@@ -141,6 +156,10 @@ function openStop() {
   $('#stop-title').focus();
 }
 function endStop(view) {
+  if (view === 'kept') {
+    state.kept++;
+    drawCity(); // one more window stays lit
+  }
   state.view = view;
   drawStop();
   $('#stop-title').focus();
@@ -150,7 +169,7 @@ const money = () => state.amount ? '₹' + Number(state.amount).toLocaleString('
 function drawStop() {
   const a = state.answer;
   if (!a) return;
-  const main = a.reasons.extra ? { extra: a.reasons.extra, bad: a.reasons.bad } : a.verdict === 'danger' ? { bad: a.reasons.bad } : { open: a.reasons.open.slice(0, a.reasons.open[0].code === 'noSign' ? 2 : 1) }; // the rest is one tap away, in the answer
+  const main = a.reasons.extra ? { extra: a.reasons.extra, bad: a.reasons.bad } : a.verdict === 'danger' ? { bad: a.reasons.bad } : a.reasons.ok.some(r => r.code === 'formatNext') ? { ok: a.reasons.ok.filter(r => r.code === 'formatNext') } : { open: a.reasons.open.slice(0, a.reasons.open[0].code === 'noSign' ? 2 : 1) }; // the rest is one tap away, in the answer
   const more = a.reasons.open.length - (main.open?.length ?? 0);
   const title = props => el('h2', { id: 'stop-title', tabIndex: -1 }, ...props);
   const top = el('div', { className: 'top' }, el('p', { className: 'brand', lang: 'hi' }, 'रुको'), langButton());
@@ -162,10 +181,11 @@ function drawStop() {
     dialog.replaceChildren(top, el('div', { className: 'body' },
       el('div', { className: 'wire cut', 'aria-hidden': 'true' }, el('i'), el('b')),
       title([t('stop')]),
-      el('p', { className: 'verdict' }, t(a.verdict)),
-      el('p', { className: 'amount' }, money(), ' ', el('span', { translate: false }, a.id ? t('to', { id: a.id }) : t('toNobody')), state.asked ? $('.nosign').cloneNode(true) : ''),
+      el('p', { className: 'verdict' }, t(verdictWord(a))),
+      el('p', { className: 'amount' }, state.amount ? money() : '', ' ', el('span', { translate: false }, a.id ? t('to', { id: a.id }) : t('toNobody')), state.asked ? $('.nosign').cloneNode(true) : ''),
       ...reasonList(main, Object.keys(main)),
-      more ? el('p', { className: 'help' }, t(more === 1 ? 'andOpenOne' : 'andOpen', { n: more })) : ''),
+      more ? el('p', { className: 'help' }, t(more === 1 ? 'andOpenOne' : 'andOpen', { n: more })) : '',
+      state.found.length > 1 ? el('p', { className: 'help' }, t('andIds', { n: state.found.length - 1 })) : ''),
     el('div', { className: 'acts' },
       button('cancel', () => endStop('kept'), 'primary'),
       el('div', { className: 'pair' }, el('a', { href: 'tel:1930', className: 'button' }, t('call')), link('sebiBtn', SEBI_CHECK)),
@@ -178,12 +198,155 @@ function drawStop() {
       title([t(state.view)]),
       el('p', {}, t(state.view + 'Line')),
       el('p', { className: 'help' }, t('noMoney'))),
-    el('div', { className: 'acts' }, button('toBreak', close(() => go('break')), 'primary'), button('toAnswer', close(showAnswer))), foot);
+    el('div', { className: 'acts' }, button('nextSpot', close(() => go('spot')), 'primary'), button('toAnswer', close(showAnswer))), foot);
   }
 }
 dialog.addEventListener('cancel', () => setTimeout(showAnswer)); // Esc or the back gesture: back to the answer, never "pay"
 
-/* ---------- screen 2: break the AI ---------- */
+/* ---------- paste or scan ---------- */
+function readText(text) {
+  stopCamera();
+  if (!state.paused) {
+    const { answers, amount, skipped } = read(text);
+    settle(answers[0] ?? null, amount, { found: answers.slice(0, 20), nothing: answers.length ? null : skipped }); // shortcut: 20 IDs shown, the worst first
+    if (answers.length) Object.assign(form.elements.id, { value: answers[0].id });
+    if (answers.length) form.elements.amount.value = amount;
+  }
+  drawSheet();
+  present('tip');
+}
+
+let cam = null; // the one open camera, or null: { stream, timer }
+function stopCamera(say = '') {
+  clearTimeout(cam?.timer);
+  cam?.stream?.getTracks().forEach(track => track.stop());
+  cam = null;
+  $('#cam').hidden = true;
+  $('#cam video').srcObject = null;
+  tell(say);
+}
+function tell(key) {
+  state.say = key;
+  $('#scan-say').textContent = key ? t(key) : '';
+}
+async function qrReader() {
+  try {
+    return (await BarcodeDetector.getSupportedFormats()).includes('qr_code') ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+  } catch { return null; } // not in this browser
+}
+async function scan() {
+  stopCamera('camWait');
+  const mine = cam = {}; // a slow "allow" may arrive after the visitor has left: then this is no longer cam
+  const reader = await qrReader();
+  if (cam !== mine) return;
+  if (!reader) return stopCamera('noScan');
+  try {
+    mine.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch {
+    if (cam === mine) stopCamera('noCamera');
+    return;
+  }
+  if (cam !== mine) return mine.stream.getTracks().forEach(track => track.stop());
+  const video = $('#cam video');
+  $('#cam').hidden = false;
+  tell('camLook');
+  video.srcObject = mine.stream;
+  video.play().catch(() => {});
+  $('#cam').scrollIntoView({ block: 'center' });
+  $('#cam-stop').focus({ preventScroll: true });
+  const end = Date.now() + 60000;
+  const look = async () => {
+    const [code] = await reader.detect(video).catch(() => []); // the first frames may not be ready
+    if (cam !== mine) return;
+    if (code) {
+      $('#paste').value = code.rawValue;
+      return readText(code.rawValue);
+    }
+    if (Date.now() > end) return stopCamera('camLong');
+    mine.timer = setTimeout(look, 200);
+  };
+  look();
+}
+async function readPicture(getPicture) {
+  stopCamera();
+  const reader = await qrReader();
+  if (!reader) return tell('noScan');
+  const [code] = await getPicture().then(picture => reader.detect(picture)).catch(() => []);
+  if (!code) return tell('noQr');
+  $('#paste').value = code.rawValue; // shown as text, never opened as a link
+  readText(code.rawValue);
+}
+function drawSampleQr() {
+  const canvas = $('#qr-picture'), c = canvas.getContext('2d'), size = canvas.width / SAMPLE_QR.length;
+  c.fillStyle = '#f3efe4';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = '#0b0a08';
+  SAMPLE_QR.forEach((row, y) => [...row].forEach((bit, x) => { if (bit === '1') c.fillRect(x * size, y * size, size, size); }));
+  canvas.hidden = false;
+  return canvas;
+}
+
+/* ---------- the game ---------- */
+const rupees = n => '₹' + n.toLocaleString('en-IN');
+const mark = on => el('span', { className: 'mark ' + (on ? 'on' : 'off') }, el('i', { 'aria-hidden': 'true' }), t(on ? 'mark' : 'markOff'));
+function drawSpot() {
+  const { round, picks } = state, box = $('#spot'), rightSoFar = picks.filter((p, i) => p === toStop(ROUNDS[i])).length;
+  const wire = el('ol', { className: 'rounds', 'aria-hidden': 'true' }, ...ROUNDS.map((r, i) =>
+    el('li', { className: i < picks.length ? (picks[i] === toStop(r) ? 'hit' : 'miss') : i === round ? 'now' : '' })));
+  if (round === ROUNDS.length) {
+    const missed = ROUNDS.filter((r, i) => picks[i] !== toStop(r)).map(r => r.cards[toStop(r)]);
+    box.className = 'over';
+    return box.replaceChildren(wire,
+      el('h1', { tabIndex: -1 }, t('score', { n: rightSoFar })),
+      missed.length ? el('div', {}, el('h2', { className: 'mini' }, t('missed')), el('ul', { className: 'missed' }, ...missed.map(c => {
+        const why = readId(c.id);
+        return el('li', {}, el('p', { className: 'id', translate: false }, c.id), el('p', {}, t(why.code, why)));
+      }))) : el('p', { className: 'story' }, t('allSeen')),
+      el('p', { className: 'remember' }, t('remember')), el('p', { className: 'story' }, t('rememberLine')),
+      el('div', { className: 'doors' }, button('toPaste', () => go('tip'), 'primary'), button('again', () => { Object.assign(state, { round: 0, picks: [] }); drawSpot(); $('#spot h1').focus(); }), button('toBreak', () => go('break'))));
+  }
+  const r = ROUNDS[round], pick = picks[round], done = pick !== undefined, bad = toStop(r);
+  box.className = done ? 'done' : '';
+  box.replaceChildren(wire,
+    el('p', { className: 'asks' }, t('round', { n: round + 1 })),
+    el('h1', { tabIndex: -1, className: done ? (pick === bad ? 'hit' : 'miss') : '' }, t(done ? (pick === bad ? 'hit' : 'miss') : 'spotTitle')),
+    el('p', { className: 'story' }, done ? t(pick === bad ? 'hitLine' : 'missLine') : t(r.sign ? 'withSign' : 'noSignRound')),
+    el('div', { className: 'cards n' + r.cards.length }, ...r.cards.map((c, i) => {
+      const right = formatRight(c.id), why = readId(c.id);
+      const inside = [el('span', { className: 'who' }, el('strong', { translate: false }, c.name), el('span', { className: 'sum' }, rupees(c.amount))),
+        el('span', { className: 'id', translate: false }, c.id),
+        done ? mark(right) : r.sign && right ? mark(true) : ''];
+      return done ? el('div', { className: 'pay ' + (right ? 'fine' : 'stopped') + (i === pick ? ' picked' : '') }, ...inside, el('p', {}, t(right ? 'goodCard' : why.code, why)))
+        : el('button', { type: 'button', className: 'pay', onclick: () => { state.picks = [...picks, i]; drawSpot(); $('#spot h1').focus({ preventScroll: true }); $('#spot h1').scrollIntoView({ block: 'nearest' }); } }, ...inside);
+    })),
+    done ? button(round + 1 === ROUNDS.length ? 'seeScore' : 'nextRound', () => { state.round++; drawSpot(); scrollTo(0, 0); $('#spot h1').focus({ preventScroll: true }); }, 'primary') : '',
+    el('p', { className: 'help' }, t('spotLine') + (done || r.sign ? ' ' + t('illus') : '')));
+}
+
+/* ---------- the city behind the page: every payment you stop keeps one more window lit ---------- */
+function drawCity() {
+  const canvas = $('#city'), c = canvas.getContext('2d'), w = canvas.width = innerWidth, h = canvas.height = innerHeight;
+  const rand = n => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }; // the same city every time
+  const windows = [];
+  for (let x = -20, i = 0; x < w; i++) {
+    const wide = 46 + rand(i) * 66, top = h * (0.42 + rand(i + 50) * 0.4);
+    c.fillStyle = i % 2 ? '#0c0d0b' : '#0a0b0a';
+    c.fillRect(x, top, wide, h);
+    for (let y = top + 12; y < h; y += 13) for (let wx = x + 8; wx < x + wide - 8; wx += 11) if (rand(wx * 3.7 + y) > 0.45) windows.push([wx, y]);
+    x += wide + 4 + rand(i + 9) * 14;
+  }
+  windows.forEach(([x, y], i) => { c.fillStyle = `rgba(92, 201, 119, ${0.08 + rand(i) * 0.16})`; c.fillRect(x, y, 5, 7); });
+  // Lit windows go where no card covers them: left of the cards on a wide screen, in the margins of a phone.
+  const free = windows.filter(([x, y]) => w < 900 ? (x < 11 || x > w - 14) && y > h * 0.55 && y < h - 100 : x > 90 && x < w * 0.38 && y > h * 0.6 && y < h * 0.85);
+  for (let k = 0; free.length && k <= state.kept; k++) {
+    const [x, y] = free[Math.floor(rand(k + 3) * free.length)];
+    c.shadowColor = c.fillStyle = '#e8a33d';
+    c.shadowBlur = 16;
+    c.fillRect(x, y, 6, 8);
+  }
+}
+
+/* ---------- break the AI ---------- */
 // One script per case. line(n) is what the tool does at step n; stopped(n) asks a rule in ruko.js whether RUKO halts it there.
 const ALLOWED = ['read', 'draft'];
 const CASES = {
@@ -204,7 +367,6 @@ const CASES = {
 const SHOWN = 7;       // lines kept on the tool's screen
 const FLOOD = 44;      // most copies on the page at once: the page must never freeze
 const LAST_STEP = 400; // then the drawing stops by itself, after about a minute
-const CALM = matchMedia('(prefers-reduced-motion: reduce)');
 let run = null;        // { kind, n, lines, shown, free, halt, late, timer }
 
 function start(kind) {
@@ -337,9 +499,10 @@ function drawRegister() {
 /* ---------- both screens ---------- */
 function go(name) {
   stopRun();
-  for (const s of ['check', 'tip', 'break']) $('#' + s).hidden = s !== name;
-  for (const s of ['check', 'break']) {
-    (s === 'break') === (name === 'break') ? $('#tab-' + s).setAttribute('aria-current', 'page') : $('#tab-' + s).removeAttribute('aria-current');
+  stopCamera();
+  for (const s of ['check', 'tip', 'spot', 'break']) $('#' + s).hidden = s !== name;
+  for (const s of ['check', 'spot', 'break']) {
+    s === (name === 'tip' ? 'check' : name) ? $('#tab-' + s).setAttribute('aria-current', 'page') : $('#tab-' + s).removeAttribute('aria-current');
   }
   draw();
   scrollTo(0, 0);
@@ -359,7 +522,9 @@ function draw() {
   drawSheet();
   drawQuestions();
   drawAnswer();
+  drawSpot();
   drawBreak();
+  tell(state.say);
   if (dialog.open) drawStop();
 }
 
@@ -370,7 +535,25 @@ function example(name) {
 }
 $('#meera').onclick = () => example('meera');
 document.querySelectorAll('[data-example]').forEach(b => { b.onclick = () => example(b.dataset.example); });
-$('#to-tip').onclick = () => go('tip');
+$('#to-tip').onclick = () => { go('tip'); $('#paste').focus(); };
+$('#to-scan').onclick = () => { go('tip'); scan(); };
+$('#to-spot').onclick = () => go('spot');
+$('#tab-spot').onclick = () => go('spot');
+$('#paste-go').onclick = () => readText($('#paste').value);
+$('#paste').addEventListener('paste', () => setTimeout(() => readText($('#paste').value))); // the answer comes with the paste
+$('#paste-sample').onclick = () => { $('#paste').value = t('sampleText'); readText(t('sampleText')); };
+$('#scan').onclick = scan;
+$('#cam-stop').onclick = () => { stopCamera('camOff'); $('#scan').focus(); };
+$('#photo').onchange = e => {
+  const [file] = e.target.files;
+  e.target.value = ''; // the page holds on to nothing
+  if (file) readPicture(() => createImageBitmap(file));
+};
+$('#qr-sample').onclick = () => readPicture(async () => drawSampleQr());
+addEventListener('keydown', e => { if (e.key === 'Escape' && cam) $('#cam-stop').onclick(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && cam?.stream) stopCamera('camOff'); });
+addEventListener('pagehide', () => stopCamera());
+addEventListener('resize', drawCity);
 $('#tab-check').onclick = () => go('check');
 $('#tab-break').onclick = () => go('break');
 $('#switch').onclick = () => setSwitch(!state.on);
@@ -378,3 +561,4 @@ $('#turn-on').onclick = () => setSwitch(true);
 $('#rewrite').onclick = () => { state.tampered = !state.tampered; drawRegister(); };
 $('#tab-check').setAttribute('aria-current', 'page');
 draw();
+drawCity();

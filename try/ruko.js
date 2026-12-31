@@ -71,6 +71,100 @@
     return { ...result, reasons: { ...result.reasons, open } };
   }
 
+  // ---- Paste or scan: find the UPI IDs and the amount in any text. ----
+  const MAX_TEXT = 100000;
+  // A UPI handle has no dot, so a dot after the @ means an e-mail address. The one exception is an account-number address.
+  const ACCOUNT = /\.ifsc\.npci$/;
+  // "Buy TCS@CMP" and "SBIN@Rs850" are prices in a trading tip, not payees.
+  const PRICES = /^(cmp|market|mkt|open|high|low|limit|target|tgt|sl|only|price|(rs|inr)\d*)$/;
+  const CH = String.raw`[^\s@,;:"'“”‘’()<>\[\]{}=/\\?&*~\x60।…\p{Script=Devanagari}\p{Extended_Pictographic}]`;
+  const AROUND_AT = new RegExp(`(${CH}{1,100})@(${CH}{1,80})(@${CH}{1,80})?`, 'gu');
+  const LINK = /\b[a-z][a-z0-9+.-]{1,20}:\/\/(?:[^\s<>"']| (?=[^&\n]{0,60}&[a-z]{2,8}=))+/gi; // some QR codes keep raw spaces in the name
+  const decode = s => { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s; } };
+
+  function readLink(link) {
+    const query = link.replace(/&amp;/gi, '&').replace(/#.*$/s, '').split('?').slice(1).join('?');
+    return Object.fromEntries(query.split('&').map(p => [p.split('=')[0].toLowerCase(), decode(p.split('=').slice(1).join('='))]));
+  }
+  // BharatQR and other card QR codes: tag, two-digit length, value. The UPI ID sits inside one of the tags 26 to 51.
+  function readTags(text) {
+    const out = {};
+    for (let i = 0; i + 4 <= text.length;) {
+      const size = Number(text.slice(i + 2, i + 4));
+      if (!Number.isInteger(size)) break;
+      out[text.slice(i, i + 2)] = text.slice(i + 4, i + 4 + size);
+      i += 4 + size;
+    }
+    return out;
+  }
+
+  const UNITS = [[/^(k|thousand|हज)/, 1e3], [/^(la|लाख)/, 1e5], [/^(cr|कर)/, 1e7]];
+  const NUMBER = String.raw`(?<![\d,.])(\d[\d,]{0,15}(?:\.\d{1,2})?)\s{0,2}(k\b|thousand|lakhs?|lacs?|crores?|cr\b|हज\u093c?ार|लाख|करोड\u093c?)?`;
+  const MONEY = [new RegExp(String.raw`(?:₹|\brs\.?|\binr)\s{0,3}` + NUMBER, 'giu'), new RegExp(NUMBER + String.raw`\s{0,2}(?:rupees?|रुपय|रुपए)`, 'giu')];
+  const plainAmount = raw => { const n = Number(String(raw ?? '').replace(/,/g, '')); return n > 0 && n < 1e12 ? String(Math.round(n * 100) / 100) : ''; };
+  // Two different amounts in one message ("pay ₹5,000, get ₹50,000"): RUKO does not guess which one is the payment.
+  function findAmount(text) {
+    const all = MONEY.flatMap(m => [...text.matchAll(m)]).map(([, n, unit]) =>
+      plainAmount(Number(n.replace(/,/g, '')) * (UNITS.find(([u]) => u.test((unit ?? '').toLowerCase()))?.[1] ?? 1)));
+    const different = [...new Set(all.filter(Boolean))];
+    return different.length === 1 ? different[0] : '';
+  }
+
+  // text -> { ids: [{ id, name }], amount, skipped: e-mail addresses that were passed over }
+  function extract(raw) {
+    const text = String(raw ?? '').slice(0, MAX_TEXT).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
+      .replace(/[०-९]/g, d => d.charCodeAt(0) - 0x966);
+    const ids = new Map(), skipped = new Set(), amounts = [];
+    const add = (id, name = '') => { if (!ids.has(cleanId(id))) ids.set(cleanId(id), name.trim().slice(0, 60)); };
+    if (/^\s*000201/.test(text)) {
+      const tags = readTags(text.trim());
+      for (let n = 26; n <= 51; n++) for (const v of Object.values(readTags(tags[n] ?? ''))) if (/^[^@\s]+@[^@\s]+$/.test(v)) add(v, tags[59]);
+      return { ids: [...ids].map(([id, name]) => ({ id, name })), amount: plainAmount(tags[54]), skipped: [] };
+    }
+    const rest = text.replace(LINK, link => {
+      const q = readLink(link);
+      if (q.pa?.includes('@')) {
+        add(q.pa, q.pn);
+        amounts.push(plainAmount(q.am));
+      }
+      return ' ';
+    });
+    for (const [, before, after, more = ''] of rest.matchAll(AROUND_AT)) {
+      const user = before.replace(/^.*[!|]/, '').replace(/^[^\p{L}\p{N}]+/u, '');
+      const tidy = s => s.replace(/[^\p{L}\p{N}]+$/u, '');
+      const handle = imitatesHandle(after + more) && !imitatesHandle(after) ? tidy(after + more) : tidy(after); // v@lid
+      if (!user || PRICES.test(handle.toLowerCase())) continue;
+      if (handle.includes('.') && !ACCOUNT.test(handle.toLowerCase())) skipped.add(`${user}@${handle}`.slice(0, MAX_ID));
+      else if (/^[a-z][a-z0-9]+$/i.test(handle) || ACCOUNT.test(handle.toLowerCase()) || imitatesHandle(handle)) add(`${user}@${handle}`);
+    }
+    const given = [...new Set(amounts.filter(Boolean))];
+    return { ids: [...ids].map(([id, name]) => ({ id, name })), amount: given.length ? (given.length === 1 ? given[0] : '') : findAmount(rest), skipped: [...skipped] };
+  }
+
+  // The same rules as everywhere else, with nothing looked up yet: so a pasted text can never come out Verified.
+  function read(text) {
+    const { ids, amount, skipped } = extract(text);
+    const rank = a => a.verdict === 'danger' ? 0 : a.reasons.ok.length ? 2 : 1;
+    const answers = ids.map(({ id, name }) => {
+      const a = check({ id, claim: 'other', channel: 'none' });
+      if (name) a.reasons.open.push({ code: 'nameClaim', v: name });
+      return a;
+    }).sort((a, b) => rank(a) - rank(b));
+    return { answers, amount, skipped };
+  }
+
+  // ---- The game. Every payment is for shares or funds. No answer is written here: readId decides, and a test checks that each
+  // round has exactly one payee to stop. "sign" rounds draw the sign; in the others the player has only the ID. ----
+  const ROUNDS = [
+    { sign: true, cards: [{ name: 'Demo Broking', id: 'demo.brk@validexamplebank', amount: 10000 }, { name: 'Sample Traders', id: 'sample.traders@examplebank', amount: 10000 }] },
+    { sign: true, cards: [{ name: 'Sample Fund', id: 'sample.mf@va1idexamplebank', amount: 5000 }, { name: 'Demo Fund', id: 'demo.mf@validexamplebank', amount: 5000 }, { name: 'Test Broking', id: 'test.brk@validexamplebank', amount: 5000 }] },
+    { sign: false, cards: [{ name: 'Demo Broking', id: 'demo.brk@validexamplebank', amount: 25000 }, { name: 'Sample Broking', id: 'sample@validexamplebank', amount: 25000 }] },
+    { sign: false, cards: [{ name: 'Test Fund', id: 'test.mf@validexamplebank', amount: 15000 }, { name: 'Demo Adviser', id: 'demo.ia@validexamplebank', amount: 15000 }, { name: 'Sample Broking', id: 'sample.brk.valid@examplebank', amount: 15000 }] },
+    { sign: false, cards: [{ name: 'Demo Research', id: 'demo.ra@validexamplebank', amount: 50000 }, { name: 'Sample Official', id: 'sample.sebi@validexamplebank', amount: 50000 }, { name: 'Test Broking', id: 'test.brk@validexamplebank', amount: 50000 }] },
+  ];
+  const formatRight = id => readId(id).group === 'ok';
+  const toStop = round => round.cards.findIndex(c => !formatRight(c.id));
+
   // The breaker. One function for a tool that repeats itself and for RUKO's own wrong answers.
   const tripped = (events, limit = LIMIT) =>
     events.length >= limit && events.slice(-limit).every(e => e === events.at(-1));
@@ -125,5 +219,5 @@
   // The first row that no longer fits, or -1.
   const brokenAt = rows => rows.findIndex((row, i) => row.prev !== (i ? rows[i - 1].hash : START) || row.hash !== rowHash(row));
 
-  globalThis.RUKO = { SUFFIXES, LIMIT, check, ask, tripped, maySilence, mayDo, sha256, rowHash, addRow, brokenAt };
+  globalThis.RUKO = { SUFFIXES, LIMIT, ROUNDS, readId, formatRight, toStop, extract, read, check, ask, tripped, maySilence, mayDo, sha256, rowHash, addRow, brokenAt };
 })();

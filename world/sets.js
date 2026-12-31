@@ -192,7 +192,7 @@ window.WorldSets = function (W) {
       if (kind > 0.5 && kind < 1.5 && (vFace < 4 || (vFace == 4 && uWordK.x > 0.0))) {
         PLAY = uPlay; vec2 cs = cellSize(), g = vUv/cs, w = fw/cs, id = floor(g), q = fract(g);
         const vec2 A = vec2(0.17, 0.20), B = vec2(0.83, 0.86);
-        float cov = clamp(bar(g.x, w.x, A.x, B.x)*bar(g.y, w.y, A.y, B.y), 0.0, 1.0), blend = smoothstep(0.45, 1.3, max(w.x, w.y));
+        float cov = clamp(bar(g.x, w.x, A.x, B.x)*bar(g.y, w.y, A.y, B.y), 0.0, 1.0), blend = smoothstep(mix(0.45, 0.12, uWordK.w), mix(1.3, 0.45, uWordK.w), max(w.x, w.y));      // climbing fast, small windows melt into their mean, or they would flicker
         if (vFace == 4) cov *= spell(vW, 0.5).x;                       // up here a roof only has lights when the word needs them
         vec4 li = window(id);
         vec3 mean = uScreen*uOcc*0.38*(1.0 - uVary*(0.25 + 0.75*fract(vM.x*0.7548)))*smoothstep(uFront - 17.0, uFront + 17.0, vC.z)*(1.0 - smoothstep(0.0, 1.0, (uOff - fract(vM.x*0.618)*0.72)/0.28));
@@ -258,7 +258,7 @@ window.WorldSets = function (W) {
     if (live) boxMesh.update(data);
     gl.enable(gl.CULL_FACE); gl.cullFace(cam.flip ? gl.FRONT : gl.BACK);
     const cityLast = o.her?.[3] > 1.5 ? holeProg : cityProg;
-    cityLast.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures, uWord: o.word?.map || blank, uWordVP: o.word?.vp || NONE, uWordK: o.word ? [1, o.word.reach, o.word.dim, 0] : [0, 0, 0, 0], uWordAt: o.word?.at || [0, 0, 0], uLean: o.lean ?? 0, uBeat: o.beat || [0, 0, 1], uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
+    cityLast.use({ ...air(o), uVP: cam.vp, uEye: cam.eye, uPics: pictures, uWord: o.word?.map || blank, uWordVP: o.word?.vp || NONE, uWordK: o.word ? [1, o.word.reach, o.word.dim, o.word.melt || 0] : [0, 0, 0, 0], uWordAt: o.word?.at || [0, 0, 0], uLean: o.lean ?? 0, uBeat: o.beat || [0, 0, 1], uPane: o.pane || [0, 0, 0], uAmb: o.amb || [0.05, 0.06, 0.06], uKeyD: M.norm(o.key || [-0.4, 0.5, 0.6]), uKeyC: o.keyC || [0, 0, 0], uScreen: o.screen || [0, 0, 0],
       uStreet: o.street || [0, 0, 0], uWarmC: o.warmC || [1.0, 0.62, 0.27], uHerC: o.herC || [1.0, 0.62, 0.27], uHer: o.her || [0, 0, 0, 0], uVary: o.vary ?? 0, uFront: o.front ?? -1e5, uOff: o.off ?? -1, uRows: o.rows ?? 1e5, uOcc: o.occ ?? 0.8,
       uWarm: o.warm ?? -1, uWarmZ: o.warmZ ?? -1e5, uCount: o.lit ? 1 : -1, uLit: o.lit || [0, 0, 0, 0, 0], uPlay: o.play ?? 0, uTime: o.time ?? 0, uFlash: o.flash ?? 0, uGlass: o.glass ?? 1, uRough: cam.flip ? 1 : 0 });
     const run = drum => { cityLast.set({ uRound: drum }); };
@@ -768,6 +768,67 @@ window.WorldSets = function (W) {
   }
   const painted = new Map(['reel', 'ask', 'verified', 'unverified', 'danger', 'question', 'yes', 'stop'].map(name => [name, paintScreen(name)]));
 
+  /* ---------- posters: a painted panel of any size standing in the scene, lit by itself and by the lamps ---------- */
+  const PAINTED = (() => {
+    const say = window.WORLD_WORDS.gap, SANS = '"Public Sans", "Segoe UI", sans-serif', SERIF = 'Gloock, Georgia, serif', made = {};
+    const paint = (name, w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); made[name] = W.texture(w, h, { data: new Uint8Array(g.getImageData(0, 0, w, h).data.buffer), mips: true }); };
+    const put = (g, text, x, y, size, colour, { font = SANS, weight = 600, align = 'left', wide = 1e9 } = {}) => { g.font = `${weight} ${size}px ${font}`; const m = g.measureText(text).width; if (m > wide) g.font = `${weight} ${size*wide/m}px ${font}`; g.fillStyle = colour; g.textAlign = align; g.fillText(text, x, y); };
+    const fill = (g, colour, x, y, w, h, r = 0) => { g.fillStyle = colour; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+    const someone = (g, x, y, s, colour) => { g.fillStyle = colour; g.beginPath(); g.ellipse(x, y - s*0.42, s*0.27, s*0.34, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(x, y + s*0.52, s*0.62, s*0.48, 0, Math.PI, 0); g.fill(); };
+    paint('pay', 1024, 768, (g, w, h) => {                     // the payment, as big as a house
+      fill(g, '#0d1a16', 0, 0, w, h); fill(g, '#14312a', 0, 0, w, 118); put(g, say.pay.title, 56, 82, 62, '#d9fff0', { weight: 700 }); fill(g, '#7de0b8', w - 104, 38, 44, 44, 22);
+      put(g, say.pay.to, w/2, 226, 58, '#ffffff', { align: 'center', wide: w - 110 }); put(g, say.pay.id, w/2, 286, 36, '#8fc7b2', { align: 'center', weight: 500 });
+      put(g, say.pay.amount, w/2, 486, 190, '#ffffff', { align: 'center', font: SERIF, weight: 400 }); fill(g, '#64e0ae', 162, 560, w - 324, 116, 58); put(g, say.pay.button, w/2, 638, 58, '#04130d', { align: 'center', weight: 800 });
+      put(g, say.pay.mark, w/2, 740, 28, '#8fc7b2', { align: 'center', weight: 500 });
+    });
+    paint('rule', 1536, 256, (g, w, h) => { fill(g, '#c9d4cf', 0, 0, w, h); fill(g, '#0c1412', 12, 12, w - 24, h - 24); put(g, say.rule[0], 56, 170, 128, '#ffffff', { font: SERIF, weight: 400 }); put(g, say.rule[1], w - 50, 162, 92, '#dff5ea', { align: 'right', weight: 700, wide: w - 620 }); });
+    paint('halted', 512, 160, (g, w, h) => { fill(g, '#b8281c', 0, 0, w, h, 14); g.strokeStyle = '#ffe7dc'; g.lineWidth = 8; g.strokeRect(16, 16, w - 32, h - 32); put(g, say.halted, w/2, 110, 88, '#fff3ec', { align: 'center', weight: 900 }); });
+    paint('chart', 512, 512, (g, w, h) => { fill(g, '#0a1110', 0, 0, w, h); g.strokeStyle = '#38544a'; g.lineWidth = 2; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(0, i*85); g.lineTo(w, i*85); g.stroke(); } let y = 330; for (let i = 0; i < 15; i++) { const n = y + (Math.sin(i*2.7) - 0.25)*52, up = n < y; fill(g, up ? '#5f8f7e' : '#7c4a42', 22 + i*32, Math.min(y, n), 18, Math.abs(n - y) + 6); fill(g, up ? '#5f8f7e' : '#7c4a42', 29 + i*32, Math.min(y, n) - 26, 4, Math.abs(n - y) + 54); y = Math.max(110, Math.min(420, n)); } });
+    paint('chat', 512, 1024, (g, w, h) => {                    // an AI chat: a round light, a question, an order to buy
+      const back = g.createLinearGradient(0, 0, 0, h); back.addColorStop(0, '#0f5c42'); back.addColorStop(1, '#062a1f'); g.fillStyle = back; g.fillRect(0, 0, w, h);
+      fill(g, '#0a3b2b', 0, 0, w, 170); fill(g, '#b9ffe0', 40, 46, 80, 80, 40); fill(g, '#0a3b2b', 62, 68, 36, 36, 18); put(g, say.chat.name, 146, 106, 56, '#ffffff', { weight: 700, wide: w - 176 });
+      fill(g, '#1b7f5f', 120, 240, w - 160, 126, 34); put(g, say.chat.ask, 152, 322, 50, '#eafff6', { wide: w - 224 });
+      fill(g, '#dcfff0', 40, 430, w - 120, 236, 34); const [a, b] = say.chat.reply.split('. '); put(g, a + '.', 74, 526, 58, '#052218', { weight: 800, wide: w - 190 }); put(g, b, 74, 618, 84, '#052218', { weight: 900, wide: w - 190 });
+      for (let i = 0; i < 3; i++) fill(g, '#b9ffe0', 60 + i*46, 740, 26, 26, 13); fill(g, '#0a3b2b', 40, h - 150, w - 80, 96, 48);
+    });
+    paint('suspects', 1536, 1024, (g, w, h) => {
+      fill(g, '#3a2c20', 0, 0, w, h); fill(g, '#1c140e', 0, 0, w, 178); put(g, say.suspects, w/2, 128, 112, '#fff0dc', { align: 'center', font: SERIF, weight: 400 });
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 7; c++) { const x = 52 + c*207, y = 214 + r*264, t = ((r*7 + c)*37 % 11 - 5)*0.008; g.save(); g.translate(x + 95, y + 116); g.rotate(t); fill(g, '#e9e0cf', -92, -116, 184, 232, 6); fill(g, '#9fa8a4', -76, -98, 152, 152); g.save(); g.beginPath(); g.rect(-76, -98, 152, 152); g.clip(); someone(g, 0, -4, 92, '#1a1f1d'); g.restore(); fill(g, '#55504a', -76, 70, 118, 12); fill(g, '#55504a', -76, 92, 84, 10); fill(g, '#c23a2a', -9, -124, 18, 18, 9); g.restore();
+        if (r*7 + c < 20) { g.strokeStyle = '#a8483a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 95, y); g.lineTo(x + 302 - (c === 6 ? 207 : 0), y + (c === 6 ? 264 : 0)); g.stroke(); } }
+    });
+    paint('fresh', 512, 720, (g, w, h) => {                    // a card nobody has seen before: a dashed outline where a face would be
+      fill(g, '#f3f5ef', 0, 0, w, h, 26); fill(g, '#ffffff', 46, 46, w - 92, 420, 10); g.strokeStyle = '#6e7a75'; g.lineWidth = 9; g.setLineDash([26, 20]); g.beginPath(); g.ellipse(w/2, 196, 74, 92, 0, 0, 7); g.stroke(); g.beginPath(); g.ellipse(w/2, 460, 158, 138, 0, Math.PI, 0); g.stroke(); g.setLineDash([]);
+      put(g, say.fresh, w/2, 560, 66, '#101513', { align: 'center', weight: 800, wide: w - 70 }); fill(g, '#c9cfca', 90, 606, w - 180, 20); fill(g, '#c9cfca', 90, 646, w - 260, 20);
+    });
+    paint('tag', 320, 180, (g, w, h) => { fill(g, '#ffb03a', 0, 0, w, h, 18); put(g, say.tag, w/2, 132, 118, '#1a0d00', { align: 'center', weight: 900 }); });
+    paint('advice', 1024, 640, (g, w, h) => { fill(g, '#070b0a', 0, 0, w, h); fill(g, '#0b1210', 40, 150, w - 80, h - 190, 10); g.strokeStyle = '#2b3a35'; g.lineWidth = 6; g.beginPath(); for (let x = 0; x < 18; x++) g.lineTo(80 + x*50, 430 + (x < 7 ? Math.sin(x*1.3)*70 : 0)); g.stroke(); put(g, say.advice, 60, 108, 82, '#6d7f78', { weight: 700 }); });
+    paint('board', 1024, 180, (g, w, h) => { fill(g, '#13201c', 0, 0, w, h); put(g, say.advice, w/2, 128, 116, '#e6f6ee', { align: 'center', font: SERIF, weight: 400 }); });
+    paint('online', 512, 160, (g, w, h) => { fill(g, '#0d6b48', 0, 0, w, h, 80); fill(g, '#8dffcb', 52, 50, 60, 60, 30); put(g, say.online, 142, 110, 92, '#ffffff', { weight: 700 }); });
+    // the plates on the gates of slide 8, and the one on the breaker
+    const plate = (name, text, ground, ink, draw) => paint(name, 512, 512, g => { g.beginPath(); g.arc(256, 256, 250, 0, 7); g.fillStyle = ink; g.fill(); g.beginPath(); g.arc(256, 256, 232, 0, 7); g.fillStyle = ground; g.fill(); g.strokeStyle = g.fillStyle = ink; g.lineWidth = 13; g.lineCap = g.lineJoin = 'round'; draw(g); put(g, text, 256, 432, 84, ink, { align: 'center', weight: 800, wide: 270 }); });
+    const [a, b, c, d] = window.WORLD_WORDS.gates;
+    plate('gate1', a, '#1b2024', '#e9eef2', g => { g.strokeRect(166, 96, 180, 216); g.lineWidth = 9; for (const y of [140, 176, 212]) { g.beginPath(); g.moveTo(196, y); g.lineTo(316, y); g.stroke(); } g.lineWidth = 11; g.beginPath(); g.moveTo(196, 278); g.bezierCurveTo(220, 236, 236, 300, 258, 262); g.bezierCurveTo(276, 240, 286, 290, 320, 262); g.stroke(); });      // a signed page: the firm answers for its AI
+    plate('gate2', b, '#1b2024', '#e9eef2', g => { g.lineWidth = 20; g.beginPath(); g.moveTo(256, 92); g.lineTo(378, 306); g.lineTo(134, 306); g.closePath(); g.stroke(); g.lineWidth = 22; g.beginPath(); g.moveTo(256, 170); g.lineTo(256, 234); g.stroke(); g.beginPath(); g.arc(256, 272, 13, 0, 7); g.fill(); });      // a plain warning: from 2027 it may not be ignored
+    plate('gate3', c, '#101314', '#c9c4b6', g => { g.setLineDash([26, 20]); g.strokeRect(166, 96, 180, 210); g.setLineDash([]); g.beginPath(); g.moveTo(206, 268); g.lineTo(330, 118); g.stroke(); });
+    plate('gate4', d, '#6a3c0c', '#ffe9c4', g => { g.lineWidth = 34; g.beginPath(); g.moveTo(158, 214); g.lineTo(230, 288); g.lineTo(362, 128); g.stroke(); });
+    paint('name', 768, 384, (g, w, h) => { fill(g, '#ffb45e', 0, 0, w, h, 30); fill(g, '#1c1006', 16, 16, w - 32, h - 32, 20); g.font = '400 250px "Tiro Devanagari Hindi", "Nirmala UI", serif'; g.fillStyle = '#ffc67e'; g.textAlign = 'center'; g.fillText(window.WORLD_WORDS.name, w/2, 268); });
+    return made;
+  })();
+  const posterProg = W.program(`
+    uniform mat4 uVP; uniform vec3 uAt, uRight, uUp; out vec2 vQ; out vec3 vW;
+    void main() { ${quad} vQ = vec2(q.x, 1.0 - q.y); vW = uAt + uRight*(q.x*2.0 - 1.0) + uUp*(q.y*2.0 - 1.0); gl_Position = uVP*vec4(vW, 1.0); }`, `${W.LAMPS}${AIR}
+    uniform sampler2D uTex; uniform float uOn, uPaper; uniform vec3 uN, uAmb; in vec2 vQ; in vec3 vW; out vec4 o;
+    void main() {
+      vec4 t = texture(uTex, vQ); if (t.a < 0.5) discard; vec3 c = pow(t.rgb, vec3(1.6)), v = vW - uEye; float far = length(v); v /= far;
+      c = c*uOn + c*uPaper*(uAmb + lampLight(vW, uN, 0.1)*2.0); o = vec4(mix(c, hazeCol(v), hazeAmt(v, far)), 0.33);
+    }`);
+  /** name: which painting; at: its middle; half: half its width and height; on: its own light; paper: how it takes the light of the lamps */
+  function poster(cam, name, at, [w, h], o, { yaw = 0, on = 1, paper = 1 } = {}) {
+    solidState(); const c = Math.cos(yaw), s = Math.sin(yaw);
+    posterProg.use({ ...air(o), uEye: cam.eye, uVP: cam.vp, uAt: at, uRight: [c*w, 0, -s*w], uUp: [0, h, 0], uN: [s, 0, c], uTex: PAINTED[name], uOn: on, uPaper: paper, uAmb: o.amb || [0.1, 0.1, 0.1] });
+    gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
   const phoneProg = W.program(`
     uniform mat4 uVP, uModel; uniform vec4 uBulge, uBump; uniform float uLift;
     in vec3 aPos, aNor; in vec2 aPart; out vec3 vL, vN, vW; out vec2 vPart;
@@ -865,5 +926,5 @@ window.WorldSets = function (W) {
     phoneMesh.draw();
     gl.colorMask(true, true, true, true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true);
   }
-  return { boxes, keepBoxes, sky, mirror, ground, wire, flood, trees, phone, rain, glows, lines, glyphs, idOf, people };
+  return { boxes, keepBoxes, sky, mirror, ground, wire, flood, trees, phone, poster, rain, glows, lines, glyphs, idOf, people };
 };

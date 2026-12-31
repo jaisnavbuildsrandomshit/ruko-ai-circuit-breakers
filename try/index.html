@@ -12,14 +12,17 @@
 <link rel="stylesheet" href="style.css">
 <script defer src="ruko.js"></script>
 <script defer src="words.js"></script>
+<script defer src="sample-qr.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
-<noscript>This prototype needs JavaScript. Nothing you type is sent or saved.</noscript>
+<canvas id="city" aria-hidden="true"></canvas>
+<noscript>This prototype needs JavaScript. Nothing you type, paste or scan is sent or saved.</noscript>
 <header>
   <p class="brand" lang="hi">रुको</p>
   <nav>
     <button id="tab-check" data-t="tabCheck"></button>
+    <button id="tab-spot" data-t="tabSpot"></button>
     <button id="tab-break" data-t="tabBreak"></button>
   </nav>
   <button class="lang"></button>
@@ -44,24 +47,46 @@
         <div id="ask"></div>
       </div>
       <div class="slot"></div>
-      <button id="to-tip" data-t="tip"></button>
+      <div class="doors">
+        <button id="to-tip" data-t="door"></button>
+        <button id="to-scan" data-t="scanBtn"></button>
+        <button id="to-spot" data-t="toSpot"></button>
+      </div>
     </div>
   </section>
 
   <section id="tip" hidden>
     <div class="lead">
       <h1 data-t="tip" tabindex="-1"></h1>
-      <p class="story" data-t="meeraStory"></p>
-      <button class="primary" id="meera"><span data-t="meera"></span> <small data-t="hypo"></small></button>
-      <p class="quiet" data-t="more"></p>
+      <label for="paste" data-t="pasteLabel"></label>
+      <textarea id="paste" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></textarea>
+      <button class="primary" id="paste-go" data-t="pasteBtn"></button>
+      <p id="scan-say" role="status"></p>
+      <div id="cam" hidden>
+        <div class="frame"><video playsinline muted></video></div>
+        <button id="cam-stop" data-t="camStop"></button>
+      </div>
+      <div class="pair">
+        <button id="scan" data-t="scanBtn"></button>
+        <label class="button" id="photo-label"><span data-t="photoBtn"></span><input id="photo" type="file" accept="image/*"></label>
+      </div>
+      <p class="help" data-t="scanHelp"></p>
       <div class="examples">
+        <button id="paste-sample" data-t="pasteSample"></button>
+        <button id="qr-sample" data-t="qrSample"></button>
+      </div>
+      <canvas id="qr-picture" width="180" height="180" hidden></canvas>
+    </div>
+    <div class="work">
+      <div class="slot"><div id="answer" tabindex="-1" hidden></div></div>
+      <h2 data-t="more"></h2>
+      <p class="story" data-t="meeraStory"></p>
+      <button id="meera"><span data-t="meera"></span>&nbsp;<small data-t="hypo"></small></button>
+      <div class="examples" id="tips">
         <button data-example="look" data-t="exLook"></button>
         <button data-example="open" data-t="exOpen"></button>
         <button data-example="good" data-t="exGood"></button>
       </div>
-    </div>
-    <div class="work">
-      <div class="slot"><div id="answer" tabindex="-1" hidden></div></div>
       <form id="form" novalidate autocomplete="off">
         <h2 data-t="own"></h2>
         <label for="upi" data-t="idLabel"></label>
@@ -74,6 +99,8 @@
       </form>
     </div>
   </section>
+
+  <section id="spot" hidden></section>
 
   <section id="break" hidden>
     <div class="lead">
